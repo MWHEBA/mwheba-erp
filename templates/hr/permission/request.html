@@ -15,7 +15,7 @@
         <div class="section-container">
             <h5 class="mb-3"><i class="fas fa-edit me-2"></i>بيانات الإذن</h5>
             
-            <form method="post" id="permissionRequestForm">
+            <form method="post" id="permissionRequestForm" novalidate>
                 {% csrf_token %}
                 
                 {% if form.non_field_errors %}
@@ -99,6 +99,12 @@
                     {{ form.start_time }}
                     {{ form.end_time }}
                 </div>
+                {% if form.start_time.errors or form.end_time.errors %}
+                <div class="alert alert-danger py-2 small">
+                    {{ form.start_time.errors }}
+                    {{ form.end_time.errors }}
+                </div>
+                {% endif %}
 
                 <div class="row mb-3" id="fullTimeDiv">
                     <div class="col-md-6">
@@ -282,8 +288,22 @@ $(document).ready(function() {
         updateFormLayout();
     });
 
+    // إزالة required عن الحقول المخفية لمنع تعليق المتصفح عند الإرسال
+    $('#id_start_time, #id_end_time').removeAttr('required');
+
+    // استرجاع القيم لو الفورم راجع بأخطاء بعد POST
+    const initialStart = $('#id_start_time').val();
+    const initialEnd = $('#id_end_time').val();
+    if (initialStart) {
+        $('#fullStartTimeInput').val(initialStart);
+        $('#startTimeOnlyInput').val(initialStart);
+    }
+    if (initialEnd) {
+        $('#fullEndTimeInput').val(initialEnd);
+    }
+
     // عند تغيير وقت البداية (لأذونات خلال اليوم)
-    $('#startTimeOnlyInput').on('change', function() {
+    $('#startTimeOnlyInput').on('input change', function() {
         $('#id_start_time').val($(this).val());
         if (isDuringDayPermission()) {
             calculateEndTimeFromDuration();
@@ -291,15 +311,81 @@ $(document).ready(function() {
     });
 
     // عند تغيير وقت البداية في الوضع العادي
-    $('#fullStartTimeInput').on('change', function() {
+    $('#fullStartTimeInput').on('input change', function() {
         $('#id_start_time').val($(this).val());
         calculateDurationFromTimes();
     });
 
     // عند تغيير وقت النهاية في الوضع العادي
-    $('#fullEndTimeInput').on('change', function() {
+    $('#fullEndTimeInput').on('input change', function() {
         $('#id_end_time').val($(this).val());
         calculateDurationFromTimes();
+    });
+
+    // التحقق ومزامنة الأوقات قبل إرسال الفورم
+    $('#permissionRequestForm').on('submit', function(e) {
+        const showErr = (msg) => {
+            if (typeof window.showNotification === 'function') {
+                window.showNotification(msg, 'error');
+            } else if (typeof toastr !== 'undefined') {
+                toastr.error(msg);
+            } else {
+                alert(msg);
+            }
+        };
+
+        if (!$('#id_employee').val()) {
+            e.preventDefault();
+            showErr('يرجى اختيار الموظف');
+            return false;
+        }
+        if (!$('#id_permission_type').val()) {
+            e.preventDefault();
+            showErr('يرجى اختيار نوع الإذن');
+            return false;
+        }
+        if (!$('#id_date').val()) {
+            e.preventDefault();
+            showErr('يرجى تحديد التاريخ');
+            return false;
+        }
+
+        const code = getSelectedPermissionCode();
+        if (code === LATE_ARRIVAL_CODE || code === EARLY_LEAVE_CODE) {
+            if (currentShift) {
+                calculateTimesFromDuration();
+            } else {
+                calculateDurationFromTimes();
+            }
+        } else if (code !== '') {
+            calculateEndTimeFromDuration();
+        } else {
+            calculateDurationFromTimes();
+        }
+
+        const startVal = $('#id_start_time').val();
+        const endVal = $('#id_end_time').val();
+        if (!startVal || !endVal) {
+            e.preventDefault();
+            if ((code === LATE_ARRIVAL_CODE || code === EARLY_LEAVE_CODE) && currentShift) {
+                showErr('يرجى اختيار مدة الإذن');
+            } else if (code !== '' && code !== LATE_ARRIVAL_CODE && code !== EARLY_LEAVE_CODE) {
+                showErr('يرجى تحديد وقت الخروج ومدة الإذن');
+            } else {
+                showErr('يرجى تحديد وقت البداية والنهاية');
+            }
+            return false;
+        }
+
+        if (!$.trim($('#id_reason').val())) {
+            e.preventDefault();
+            showErr('يرجى كتابة سبب الإذن');
+            return false;
+        }
+
+        const submitBtn = $(this).find('button[type="submit"]');
+        submitBtn.prop('disabled', true);
+        return true;
     });
 
     // عند تغيير مدة إذن التأخير/الانصراف المبكر
