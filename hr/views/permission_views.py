@@ -8,8 +8,10 @@ from hr.services.permission_service import PermissionService
 from hr.services.permission_quota_service import PermissionQuotaService
 from django.contrib.auth.decorators import login_required
 from django.contrib import messages
+from django.core.exceptions import PermissionDenied
 from django.http import JsonResponse
 from django.shortcuts import render, redirect, get_object_or_404
+from django.utils.translation import gettext_lazy as _
 from django.views.decorators.http import require_POST
 from ..decorators import require_hr, can_approve_permissions
 from django.core.paginator import Paginator
@@ -158,30 +160,59 @@ def permission_list(request):
     return render(request, 'hr/permission/list.html', context)
 
 
+def _can_manage_permissions(user):
+    """التحقق من صلاحية تسجيل أو إدارة أذونات الموظفين"""
+    return (
+        user.is_superuser or
+        getattr(user, 'is_admin', False) or
+        user.has_perm('hr.add_permissionrequest') or
+        user.has_perm('hr.can_approve_permissions') or
+        user.has_perm('hr.can_manage_employees')
+    )
+
+
 @login_required
-@require_hr
 def permission_request(request):
-    """تسجيل إذن جديد - نسخة من leave_request مع تعديلات للـ HR"""
+    """تسجيل إذن جديد مع دعم التقديم الذاتي للموظف وصلاحيات إدارة الأذونات"""
     from django.conf import settings
     
+    can_manage = _can_manage_permissions(request.user)
+    own_employee = Employee.objects.filter(user=request.user, status='active').first()
+
+    if not (can_manage or own_employee):
+        raise PermissionDenied(_("ليس لديك صلاحية تسجيل الأذونات"))
+
     current_month = date.today()
     
-    # تحديد التاريخ الافتراضي ليكون اليوم
+    # تحديد التاريخ الافتراضي ليكون اليوم (والموظف الحالي لو تقديم ذاتي)
     initial_data = {'date': date.today()}
+    if not can_manage and own_employee:
+        initial_data['employee'] = own_employee.pk
     
     if request.method == 'POST':
         form = PermissionRequestForm(request.POST)
+        if not can_manage:
+            form.fields['employee'].queryset = Employee.objects.filter(user=request.user, status='active')
         if form.is_valid():
             try:
                 employee = form.cleaned_data['employee']
+                is_self_service = (employee.user == request.user)
+                if not (is_self_service or can_manage):
+                    raise PermissionDenied(_("ليس لديك صلاحية تسجيل إذن لموظف آخر"))
                 permission_type = form.cleaned_data['permission_type']
                 perm_date = form.cleaned_data['date']
                 start_time = form.cleaned_data['start_time']
                 end_time = form.cleaned_data['end_time']
                 reason = form.cleaned_data['reason']
-                is_extra = form.cleaned_data.get('is_extra', False)
-                deduction_hours = form.cleaned_data.get('deduction_hours', None)
-                is_deduction_exempt = form.cleaned_data.get('is_deduction_exempt', False)
+                if can_manage:
+                    is_extra = form.cleaned_data.get('is_extra', False)
+                    deduction_hours = form.cleaned_data.get('deduction_hours', None)
+                    is_deduction_exempt = form.cleaned_data.get('is_deduction_exempt', False)
+                else:
+                    # الموظف العادي لا يملك صلاحية إعفاء نفسه من الخصم أو تعديل ساعات الخصم
+                    is_extra = False
+                    deduction_hours = None
+                    is_deduction_exempt = False
                 
                 # Check if new permission system is enabled
                 if getattr(settings, 'PERMISSION_SYSTEM_ENABLED', True):
@@ -233,6 +264,8 @@ def permission_request(request):
                 messages.success(request, 'تم تسجيل الإذن بنجاح')
                 return redirect('hr:permission_detail', pk=permission.pk)
                     
+            except PermissionDenied:
+                raise
             except ValueError as e:
                 logger.error(f"خطأ في البيانات عند طلب إذن: {str(e)}")
                 messages.error(request, f'خطأ في البيانات: {str(e)}')
@@ -243,6 +276,8 @@ def permission_request(request):
             messages.error(request, 'يرجى تصحيح الأخطاء في النموذج')
     else:
         form = PermissionRequestForm(initial=initial_data)
+        if not can_manage:
+            form.fields['employee'].queryset = Employee.objects.filter(user=request.user, status='active')
     
     context = _get_permission_request_context(form, current_month)
     return render(request, 'hr/permission/request.html', context)
@@ -279,7 +314,6 @@ def _get_permission_request_context(form, current_month):
 
 
 @login_required
-@require_hr
 def get_permission_quota_ajax(request):
     """جلب معلومات حصة الأذونات للموظف عبر AJAX"""
     employee_id = request.GET.get('employee_id')
@@ -290,6 +324,15 @@ def get_permission_quota_ajax(request):
         
     try:
         employee = Employee.objects.get(id=employee_id)
+        is_owner = (employee.user == request.user)
+        can_view = (
+            is_owner or
+            _can_manage_permissions(request.user) or
+            request.user.has_perm('hr.view_permissionrequest') or
+            request.user.has_perm('hr.view_employee')
+        )
+        if not can_view:
+            return JsonResponse({'success': False, 'message': 'ليس لديك صلاحية عرض حصة الأذونات لهذا الموظف'}, status=403)
         
         # تحديد التاريخ
         if date_str:
