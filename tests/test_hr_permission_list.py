@@ -1,10 +1,11 @@
 import pytest
-from datetime import date
+from datetime import date, time
 from decimal import Decimal
 from django.contrib.auth.models import Permission
 from django.urls import reverse
 from django.test import Client
-from hr.models import Department, Employee, JobTitle, PermissionRequest, PermissionType
+from core.models import Notification
+from hr.models import Department, Employee, JobTitle, Leave, LeaveType, PermissionRequest, PermissionType
 from users.models import User
 
 
@@ -154,3 +155,127 @@ def test_permission_request_denied_for_unlinked_user_without_perm():
 
     res_get = client.get(reverse("hr:permission_request"))
     assert res_get.status_code == 403
+
+
+@pytest.mark.django_db
+def test_permission_notifications_sent_to_employee_and_hr():
+    """التحقق من وصول إشعارات الأذونات للموظف والمدير المباشر ومسؤول الموارد البشرية"""
+    admin = User.objects.create_superuser(username="admin_notif", email="admin_notif@example.com", password="p")
+    mgr_user = User.objects.create_user(username="mgr_notif", email="mgr_notif@example.com", password="p")
+    emp_user = User.objects.create_user(username="emp_notif", email="emp_notif@example.com", password="p")
+    hr_user = User.objects.create_user(username="hr_notif", email="hr_notif@example.com", password="p")
+    approve_perm = Permission.objects.get(codename="can_approve_permissions", content_type__app_label="hr")
+    hr_user.user_permissions.add(approve_perm)
+
+    dept = Department.objects.create(name_ar="العمليات", code="OPS_N")
+    job = JobTitle.objects.create(title_ar="أخصائي", code="SPC_N", department=dept)
+    mgr_emp = _create_employee(mgr_user, "EMP300", "44444444444441", dept, job, admin)
+    emp = _create_employee(emp_user, "EMP301", "44444444444442", dept, job, admin)
+    emp.direct_manager = mgr_emp
+    emp.save(update_fields=["direct_manager"])
+
+    perm_type = PermissionType.objects.create(
+        name_ar="إذن شخصي", code="PRSN_N", max_hours_per_request=Decimal("4.00"), is_active=True
+    )
+
+    perm = PermissionRequest.objects.create(
+        employee=emp,
+        permission_type=perm_type,
+        date=date.today(),
+        start_time=time(9, 0),
+        end_time=time(10, 0),
+        duration_hours=Decimal("1.00"),
+        reason="ظرف عائلي",
+        requested_by=emp_user,
+        status="pending",
+    )
+
+    expected_link = f"/hr/permissions/{perm.pk}/"
+    assert Notification.objects.filter(
+        user=emp_user, type="hr_attendance", link_url=expected_link
+    ).count() == 1
+    assert Notification.objects.filter(
+        user=mgr_user, type="hr_attendance", link_url=expected_link
+    ).count() == 1
+    assert Notification.objects.filter(
+        user=hr_user, type="hr_attendance", link_url=expected_link
+    ).count() == 1
+
+    # تعديل لا يغير الحالة -> لا يكرر الإشعارات
+    before_count = Notification.objects.filter(link_url=expected_link).count()
+    perm.reason = "تعديل السبب فقط"
+    perm.save()
+    assert Notification.objects.filter(link_url=expected_link).count() == before_count
+
+    # اعتماد الإذن -> إشعار اعتماد للموظف
+    perm.status = "approved"
+    perm.approved_by = hr_user
+    perm.save()
+    assert Notification.objects.filter(
+        user=emp_user, type="hr_attendance", title="تم اعتماد طلب الإذن", link_url=expected_link
+    ).exists()
+
+    # إنشاء إذن آخر ورفضه -> إشعار رفض للموظف يتضمن السبب
+    perm2 = PermissionRequest.objects.create(
+        employee=emp,
+        permission_type=perm_type,
+        date=date.today(),
+        start_time=time(11, 0),
+        end_time=time(12, 0),
+        duration_hours=Decimal("1.00"),
+        reason="خروج مبكر",
+        requested_by=emp_user,
+        status="pending",
+    )
+    perm2.status = "rejected"
+    perm2.approved_by = hr_user
+    perm2.review_notes = "ضغط عمل"
+    perm2.save()
+    rejected_notif = Notification.objects.filter(
+        user=emp_user, type="hr_attendance", title="تم رفض طلب الإذن", link_url=f"/hr/permissions/{perm2.pk}/"
+    ).first()
+    assert rejected_notif is not None
+    assert "ضغط عمل" in rejected_notif.message
+
+
+@pytest.mark.django_db
+def test_leave_notifications_sent_to_employee_and_hr():
+    """التحقق من وصول إشعارات الإجازات للموظف ومسؤول الموارد البشرية"""
+    admin = User.objects.create_superuser(username="admin_lv", email="admin_lv@example.com", password="p")
+    emp_user = User.objects.create_user(username="emp_lv", email="emp_lv@example.com", password="p")
+    hr_user = User.objects.create_user(username="hr_lv", email="hr_lv@example.com", password="p")
+    approve_leave_perm = Permission.objects.get(codename="can_approve_leaves", content_type__app_label="hr")
+    hr_user.user_permissions.add(approve_leave_perm)
+
+    dept = Department.objects.create(name_ar="الحسابات", code="ACC_N")
+    job = JobTitle.objects.create(title_ar="محاسب", code="ACT_N", department=dept)
+    emp = _create_employee(emp_user, "EMP401", "55555555555551", dept, job, admin)
+
+    leave_type = LeaveType.objects.create(
+        name_ar="إجازة اعتيادية", code="ANN_N", category="annual", max_days_per_year=21
+    )
+
+    leave = Leave.objects.create(
+        employee=emp,
+        leave_type=leave_type,
+        start_date=date.today(),
+        end_date=date.today(),
+        days_count=1,
+        reason="إجازة شخصية",
+        status="pending",
+    )
+
+    expected_link = f"/hr/leaves/{leave.pk}/"
+    assert Notification.objects.filter(
+        user=emp_user, type="hr_leave_request", link_url=expected_link
+    ).count() == 1
+    assert Notification.objects.filter(
+        user=hr_user, type="hr_leave_request", link_url=expected_link
+    ).count() == 1
+
+    leave.status = "approved"
+    leave.approved_by = hr_user
+    leave.save()
+    assert Notification.objects.filter(
+        user=emp_user, type="hr_leave_request", title="تم اعتماد طلب الإجازة", link_url=expected_link
+    ).exists()
