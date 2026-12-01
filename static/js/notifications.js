@@ -13,8 +13,22 @@
     const MIN_FETCH_INTERVAL = 30000; // الحد الأدنى بين الطلبات: 30 ثانية
     let consecutiveErrors = 0;        // عداد الأخطاء المتتالية
     const MAX_CONSECUTIVE_ERRORS = 3; // إيقاف الـ polling بعد 3 أخطاء متتالية
+    let lastKnownCount = null;
 
     // ==================== دوال مساعدة ====================
+
+    /**
+     * تأمين النصوص من XSS عند بناء HTML
+     */
+    function escapeHtml(value) {
+        if (value === null || value === undefined) return '';
+        return String(value)
+            .replace(/&/g, '&amp;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;')
+            .replace(/"/g, '&quot;')
+            .replace(/'/g, '&#39;');
+    }
 
     /**
      * الحصول على CSRF Token
@@ -69,6 +83,17 @@
             }
         }
 
+        const headerBadge = document.querySelector('.notification-header-badge');
+        if (headerBadge) {
+            headerBadge.textContent = count > 99 ? '99+' : count;
+            headerBadge.classList.toggle('d-none', count <= 0);
+        }
+
+        const markAllBtn = document.querySelector('.notifications-dropdown .mark-all-read');
+        if (markAllBtn) {
+            markAllBtn.classList.toggle('d-none', count <= 0);
+        }
+
         // تحديث عنوان الصفحة
         const baseTitle = document.title.replace(/^\(\d+\)\s*/, '');
         document.title = count > 0 ? `(${count}) ${baseTitle}` : baseTitle;
@@ -94,8 +119,8 @@
         }
 
         // تقسيم الإشعارات لمقروءة وغير مقروءة
-        const unreadNotifications = notifications.filter(n => !n.read);
-        const readNotifications = notifications.filter(n => n.read);
+        const unreadNotifications = notifications.filter(n => !n.is_read);
+        const readNotifications = notifications.filter(n => n.is_read);
 
         let html = '';
 
@@ -138,25 +163,30 @@
      * إنشاء عنصر إشعار HTML
      */
     function createNotificationItem(notification, isUnread) {
-        const iconClass = getNotificationIcon(notification.notification_type);
-        const bgClass = isUnread ? `bg-${notification.notification_type}` : 'bg-light text-' + notification.notification_type;
+        const notifType = notification.type || 'info';
+        const iconClass = getNotificationIcon(notifType);
+        const bgClass = isUnread ? `bg-${notifType}` : `bg-light text-${notifType}`;
         const unreadClass = isUnread ? 'unread' : '';
-        
+        const linkUrl = escapeHtml(notification.link_url || '#');
+        const title = escapeHtml(notification.title);
+        const message = escapeHtml(notification.message);
+        const notifId = escapeHtml(notification.id);
+
         return `
-            <a href="${notification.link || '#'}" class="notification-item ${unreadClass}" data-id="${notification.id}">
-                <div class="notification-icon ${bgClass}">
-                    <i class="fas ${iconClass}"></i>
+            <a href="${linkUrl}" class="notification-item ${unreadClass}" data-id="${notifId}">
+                <div class="notification-icon ${escapeHtml(bgClass)}">
+                    <i class="fas ${escapeHtml(iconClass)}"></i>
                 </div>
                 <div class="notification-content">
-                    <div class="notification-title">${notification.title}</div>
-                    <div class="notification-text">${notification.message}</div>
+                    <div class="notification-title">${title}</div>
+                    <div class="notification-text">${message}</div>
                     <div class="notification-time">
                         <i class="far fa-clock me-1"></i>
                         ${formatTimeAgo(notification.created_at)}
                     </div>
                 </div>
                 ${isUnread ? `
-                    <button type="button" class="btn-mark-read" data-id="${notification.id}">
+                    <button type="button" class="btn-mark-read" data-id="${notifId}">
                         <i class="fas fa-check"></i>
                     </button>
                 ` : ''}
@@ -237,7 +267,7 @@
     /**
      * جلب عدد الإشعارات غير المقروءة
      */
-    async function fetchNotificationsCount() {
+    async function fetchNotificationsCount(force = false) {
         // التحقق من حالة الاتصال
         if (navigator.onLine === false) {
             return;
@@ -245,7 +275,7 @@
 
         // منع الطلبات المتكررة (throttling)
         const now = Date.now();
-        if (now - lastFetchTime < MIN_FETCH_INTERVAL) {
+        if (!force && (now - lastFetchTime < MIN_FETCH_INTERVAL)) {
             return;
         }
         lastFetchTime = now;
@@ -307,6 +337,10 @@
             
             if (data.success) {
                 updateNotificationBadge(data.count);
+                if (lastKnownCount !== null && data.count !== lastKnownCount) {
+                    fetchRecentNotifications(true);
+                }
+                lastKnownCount = data.count;
             } else {
                 // إذا كان المستخدم غير مسجل دخول، لا نعرض خطأ
                 if (data.message && !data.message.includes('تسجيل الدخول')) {
@@ -318,6 +352,39 @@
             // تسجيل صامت للأخطاء - لا نريد إزعاج المستخدم أو console
             // معالجة صامتة لجميع أنواع الأخطاء
             updateNotificationBadge(0);
+        }
+    }
+
+    /**
+     * جلب أحدث الإشعارات لتحديث القائمة المنسدلة في الهيدر
+     */
+    async function fetchRecentNotifications(force = false) {
+        if (navigator.onLine === false) {
+            return;
+        }
+
+        try {
+            const response = await fetch('/api/notifications/recent/', {
+                method: 'GET',
+                credentials: 'same-origin',
+                headers: {
+                    'X-Requested-With': 'XMLHttpRequest',
+                    'Content-Type': 'application/json'
+                }
+            });
+
+            if (!response.ok) {
+                return;
+            }
+
+            const data = await response.json();
+            if (data.success) {
+                lastKnownCount = data.count;
+                updateNotificationBadge(data.count);
+                updateNotificationsList(data.notifications || []);
+            }
+        } catch (error) {
+            // معالجة صامتة
         }
     }
 
@@ -344,7 +411,7 @@
             
             if (data.success) {
                 // تحديث العداد
-                fetchNotificationsCount();
+                fetchNotificationsCount(true);
                 
                 // إزالة فئة unread من العنصر
                 const notificationItem = document.querySelector(`.notification-item[data-id="${notificationId}"]`);
@@ -405,9 +472,9 @@
                 });
 
                 // إخفاء زر "تعليم الكل كمقروء"
-                const markAllBtn = document.querySelector('.mark-all-read');
+                const markAllBtn = document.querySelector('.notifications-dropdown .mark-all-read');
                 if (markAllBtn) {
-                    markAllBtn.style.display = 'none';
+                    markAllBtn.classList.add('d-none');
                 }
 
                 return true;
@@ -430,6 +497,7 @@
     function initializeEventHandlers() {
         // معالج النقر على الإشعار نفسه
         document.addEventListener('click', function(e) {
+            if (e.target.closest('.btn-mark-read')) return;
             const notificationItem = e.target.closest('.notification-item');
             if (notificationItem && notificationItem.classList.contains('unread')) {
                 const notificationId = notificationItem.getAttribute('data-id');
@@ -475,9 +543,9 @@
             }
         });
         
-        // معالج زر تعليم إشعار واحد كمقروء
+        // معالج زر تعليم إشعار واحد كمقروء داخل قائمة الهيدر فقط
         document.addEventListener('click', function(e) {
-            const markReadBtn = e.target.closest('.btn-mark-read');
+            const markReadBtn = e.target.closest('.notifications-dropdown .btn-mark-read');
             if (markReadBtn) {
                 e.preventDefault();
                 e.stopPropagation();
@@ -495,6 +563,14 @@
             markAllBtn.addEventListener('click', function(e) {
                 e.preventDefault();
                 markAllNotificationsAsRead();
+            });
+        }
+
+        // تحديث القائمة عند فتح قائمة الإشعارات في الهيدر
+        const dropdownBtn = document.getElementById('notificationsDropdown');
+        if (dropdownBtn) {
+            dropdownBtn.addEventListener('show.bs.dropdown', function() {
+                fetchRecentNotifications(true);
             });
         }
 
@@ -587,6 +663,7 @@
         markAsRead: markNotificationAsRead,
         markAllAsRead: markAllNotificationsAsRead,
         fetchCount: fetchNotificationsCount,
+        fetchRecent: fetchRecentNotifications,
         startPolling: startNotificationPolling,
         stopPolling: stopNotificationPolling
     };

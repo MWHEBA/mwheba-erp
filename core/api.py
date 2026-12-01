@@ -181,9 +181,7 @@ def mark_notification_read(request, notification_id):
             {
                 "success": True,
                 "message": _("تم تعليم الإشعار كمقروء"),
-                "redirect_url": notification.link
-                if hasattr(notification, "link")
-                else None,
+                "redirect_url": notification.get_link_url(),
             }
         )
     except Notification.DoesNotExist:
@@ -275,6 +273,44 @@ def get_notifications_count(request):
     except Exception as e:
         logger.error(f"خطأ في جلب عدد الإشعارات: {str(e)}")
         return JsonResponse({"success": True, "count": 0})
+
+
+@require_http_methods(["GET"])
+def get_recent_notifications(request):
+    """
+    API لجلب أحدث الإشعارات وعدد غير المقروء لتحديث قائمة الهيدر ديناميكياً
+    """
+    if not request.user.is_authenticated:
+        return JsonResponse({"success": True, "count": 0, "notifications": []})
+
+    try:
+        from django.db.utils import OperationalError, ProgrammingError
+
+        try:
+            base_qs = Notification.objects.filter(user=request.user).order_by("-created_at", "-id")
+            unread_count = base_qs.filter(is_read=False).count()
+            unread_list = list(base_qs.filter(is_read=False)[:10])
+            read_list = list(base_qs.filter(is_read=True)[:5])
+
+            items = [
+                {
+                    "id": n.id,
+                    "title": n.title,
+                    "message": n.message,
+                    "type": n.type,
+                    "is_read": n.is_read,
+                    "link_url": n.get_link_url(),
+                    "created_at": n.created_at.isoformat() if n.created_at else None,
+                }
+                for n in (unread_list + read_list)
+            ]
+            return JsonResponse({"success": True, "count": unread_count, "notifications": items})
+        except (OperationalError, ProgrammingError, AttributeError):
+            return JsonResponse({"success": True, "count": 0, "notifications": []})
+
+    except Exception as e:
+        logger.error(f"خطأ في جلب الإشعارات الحديثة: {str(e)}")
+        return JsonResponse({"success": True, "count": 0, "notifications": []})
 
 
 @login_required

@@ -395,8 +395,6 @@ def permission_detail(request, pk):
 
 @login_required
 @can_approve_permissions
-@login_required
-@can_approve_permissions
 @require_POST
 def permission_approve(request, pk):
     """اعتماد الإذن عبر AJAX"""

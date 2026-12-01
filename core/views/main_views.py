@@ -844,37 +844,90 @@ def system_reset(request):
 @login_required
 def notifications_list(request):
     """
-    قائمة الإشعارات للمستخدم
+    قائمة الإشعارات للمستخدم مع الفلترة والترقيم
     """
+    from django.core.paginator import Paginator
     from core.models import Notification
-    
-    notifications = Notification.objects.filter(
-        user=request.user
-    ).order_by('-created_at')[:50]
-    
+
+    filter_type = request.GET.get("filter", "all")
+    if filter_type not in ("all", "unread", "read"):
+        filter_type = "all"
+
+    notification_type = request.GET.get("type", "all") or "all"
+
+    base_qs = Notification.objects.filter(user=request.user)
+    total_count = base_qs.count()
+    unread_count = base_qs.filter(is_read=False).count()
+    read_count = total_count - unread_count
+
+    type_counts = {
+        row["type"]: row["count"]
+        for row in base_qs.values("type").annotate(count=Count("id"))
+    }
+
+    filtered_qs = base_qs
+    if filter_type == "unread":
+        filtered_qs = filtered_qs.filter(is_read=False)
+    elif filter_type == "read":
+        filtered_qs = filtered_qs.filter(is_read=True)
+
+    if notification_type != "all":
+        filtered_qs = filtered_qs.filter(type=notification_type)
+
+    filtered_qs = filtered_qs.order_by("-created_at", "-id")
+    filtered_count = filtered_qs.count()
+
+    paginator = Paginator(filtered_qs, 20)
+    page_number = request.GET.get("page")
+    page_obj = paginator.get_page(page_number)
+    page_items = list(page_obj.object_list)
+
+    unread_notifications = [n for n in page_items if not n.is_read]
+    read_notifications = [n for n in page_items if n.is_read]
+
     # إعداد الهيدر
-    header_buttons = [
-        {
-            'url': reverse('core:dashboard'),
-            'icon': 'fa-arrow-right',
-            'text': 'العودة للوحة التحكم',
-            'class': 'btn-outline-secondary'
-        }
-    ]
+    header_buttons = []
+    if unread_count > 0:
+        header_buttons.append({
+            "form_id": "mark_all_read_form",
+            "icon": "fa-check-double",
+            "text": "تعليم الكل كمقروء",
+            "class": "btn-primary",
+        })
+    header_buttons.append({
+        "url": reverse("core:dashboard"),
+        "icon": "fa-arrow-right",
+        "text": "العودة للوحة التحكم",
+        "class": "btn-outline-secondary",
+    })
 
     # مسار التنقل
     breadcrumb_items = [
-        {'title': 'الرئيسية', 'url': reverse('core:dashboard'), 'icon': 'fas fa-home'},
-        {'title': 'الإشعارات', 'active': True}
+        {"title": "الرئيسية", "url": reverse("core:dashboard"), "icon": "fas fa-home"},
+        {"title": "الإشعارات", "active": True},
     ]
 
     context = {
         "title": "الإشعارات",
         "subtitle": "جميع إشعاراتك",
         "icon": "fas fa-bell",
+        "page_title": "الإشعارات",
+        "page_subtitle": "جميع إشعاراتك",
+        "page_icon": "fas fa-bell",
         "header_buttons": header_buttons,
         "breadcrumb_items": breadcrumb_items,
-        "notifications": notifications,
+        "notifications": page_items,
+        "unread_notifications": unread_notifications,
+        "read_notifications": read_notifications,
+        "total_count": total_count,
+        "unread_count": unread_count,
+        "read_count": read_count,
+        "filtered_count": filtered_count,
+        "filter_type": filter_type,
+        "notification_type": notification_type,
+        "type_counts": type_counts,
+        "page_obj": page_obj,
+        "is_paginated": page_obj.has_other_pages(),
     }
 
     return render(request, "core/notifications_list.html", context)

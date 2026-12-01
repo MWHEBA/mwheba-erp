@@ -165,7 +165,8 @@ def can_approve_permissions(view_func):
             return redirect_to_login(request.get_full_path())
         user = request.user
         if not (user.is_superuser or getattr(user, 'is_admin', False) or
-                user.has_perm('hr.change_permission') or
+                user.has_perm('hr.can_approve_permissions') or
+                user.has_perm('hr.change_permissionrequest') or
                 user.has_perm('hr.can_manage_employees')):
             return _deny_access(request, _("ليس لديك صلاحية اعتماد الأذونات"))
         return view_func(request, *args, **kwargs)

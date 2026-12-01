@@ -23,7 +23,7 @@ def recalculate_attendance_summary_on_extra_permission(sender, instance, created
 
     try:
         from datetime import date
-        from .attendance_summary import AttendanceSummary
+        from .models.attendance_summary import AttendanceSummary
         from hr.utils.payroll_helpers import get_payroll_period
 
         perm_date = instance.date
@@ -167,7 +167,7 @@ def send_permission_notifications(sender, instance, created, **kwargs):
                 # إشعار لباقي مسؤولي HR
                 hr_users = _get_hr_notification_recipients(['can_approve_permissions', 'can_manage_employees'])
                 for hr_user in hr_users:
-                    if hr_user.id in {getattr(employee_user, 'id', None), instance.approved_by_id}:
+                    if hr_user.id in {getattr(employee_user, 'id', None), instance.approved_by_id, instance.reviewed_by_id}:
                         continue
                     NotificationService.create_notification(
                         user=hr_user,
@@ -196,7 +196,7 @@ def send_permission_notifications(sender, instance, created, **kwargs):
                 # إشعار لباقي مسؤولي HR
                 hr_users = _get_hr_notification_recipients(['can_approve_permissions', 'can_manage_employees'])
                 for hr_user in hr_users:
-                    if hr_user.id in {getattr(employee_user, 'id', None), instance.approved_by_id}:
+                    if hr_user.id in {getattr(employee_user, 'id', None), instance.approved_by_id, instance.reviewed_by_id}:
                         continue
                     NotificationService.create_notification(
                         user=hr_user,
@@ -253,10 +253,14 @@ def send_leave_notifications(sender, instance, created, **kwargs):
 
         if created:
             notified_user_ids = set()
+            requester_id = (
+                getattr(instance, 'requested_by_id', None)
+                or getattr(getattr(instance, 'requested_by', None), 'id', None)
+            )
 
             # 1. إشعار للموظف صاحب الإجازة
             if employee_user and employee_user.is_active:
-                is_self_requested = (getattr(instance, 'requested_by_id', None) == employee_user.id)
+                is_self_requested = (requester_id == employee_user.id)
                 title = 'تم استلام طلب الإجازة' if is_self_requested else 'تم تسجيل إجازة لك'
                 msg = (
                     f'تم استلام طلب إجازة ({leave_type_name}) {date_range} وهو قيد المراجعة'
@@ -282,7 +286,7 @@ def send_leave_notifications(sender, instance, created, **kwargs):
                     manager_user
                     and manager_user.is_active
                     and manager_user.id not in notified_user_ids
-                    and manager_user.id != getattr(instance, 'requested_by_id', None)
+                    and manager_user.id != requester_id
                 ):
                     NotificationService.create_notification(
                         user=manager_user,
@@ -298,7 +302,7 @@ def send_leave_notifications(sender, instance, created, **kwargs):
                 # 3. إشعار لمسؤولي الموارد البشرية واعتماد الإجازات
                 hr_users = _get_hr_notification_recipients(['can_approve_leaves', 'can_manage_employees'])
                 for hr_user in hr_users:
-                    if hr_user.id in notified_user_ids or hr_user.id == getattr(instance, 'requested_by_id', None):
+                    if hr_user.id in notified_user_ids or hr_user.id == requester_id:
                         continue
                     NotificationService.create_notification(
                         user=hr_user,
@@ -327,7 +331,7 @@ def send_leave_notifications(sender, instance, created, **kwargs):
 
                 hr_users = _get_hr_notification_recipients(['can_approve_leaves', 'can_manage_employees'])
                 for hr_user in hr_users:
-                    if hr_user.id in {getattr(employee_user, 'id', None), instance.approved_by_id}:
+                    if hr_user.id in {getattr(employee_user, 'id', None), instance.approved_by_id, instance.reviewed_by_id}:
                         continue
                     NotificationService.create_notification(
                         user=hr_user,
@@ -354,7 +358,7 @@ def send_leave_notifications(sender, instance, created, **kwargs):
 
                 hr_users = _get_hr_notification_recipients(['can_approve_leaves', 'can_manage_employees'])
                 for hr_user in hr_users:
-                    if hr_user.id in {getattr(employee_user, 'id', None), instance.approved_by_id}:
+                    if hr_user.id in {getattr(employee_user, 'id', None), instance.approved_by_id, instance.reviewed_by_id}:
                         continue
                     NotificationService.create_notification(
                         user=hr_user,

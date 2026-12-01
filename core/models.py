@@ -504,6 +504,10 @@ class Notification(models.Model):
                     return reverse('purchase:purchase_detail', kwargs={'pk': self.related_id})
                 elif self.related_model == 'Product':
                     return reverse('product:product_detail', kwargs={'pk': self.related_id})
+                elif self.related_model == 'Leave':
+                    return reverse('hr:leave_detail', kwargs={'pk': self.related_id})
+                elif self.related_model == 'PermissionRequest':
+                    return reverse('hr:permission_detail', kwargs={'pk': self.related_id})
             except:
                 pass
         

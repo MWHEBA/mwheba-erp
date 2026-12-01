@@ -80,8 +80,12 @@
 .notification-icon.bg-danger { background-color: var(--danger-color); }
 .notification-icon.bg-payment_received { background-color: var(--success-color); }
 .notification-icon.bg-new_invoice { background-color: var(--info-color); }
-.notification-icon.bg-inventory_alert { background-color: var(--warning-color); color: #333; }
+.notification-icon.bg-inventory_alert { background-color: var(--warning-color); color: var(--dark-color, var(--gray-800)); }
 .notification-icon.bg-return_request { background-color: var(--danger-color); }
+.notification-icon.bg-hr_leave_request { background-color: var(--primary-color); }
+.notification-icon.bg-hr_attendance { background-color: var(--info-color); }
+.notification-icon.bg-hr_payroll { background-color: var(--success-color); }
+.notification-icon.bg-hr_contract { background-color: var(--warning-color); color: var(--dark-color, var(--gray-800)); }
 
 /* أيقونات على خلفية فاتحة (للإشعارات المقروءة) */
 .notification-icon.bg-light {

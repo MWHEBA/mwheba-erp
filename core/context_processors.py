@@ -347,20 +347,22 @@ def notifications(request):
     from core.models import Notification
 
     if not request.user.is_authenticated:
-        return {"notifications": []}
+        return {"notifications": [], "header_notifications": [], "unread_notifications_count": 0}
 
     try:
-        user_notifications = list(
-            Notification.objects.filter(
-                user=request.user,
-                is_read=False
-            ).select_related('user')
-            .order_by("-created_at")[:10]
-            .values('id', 'title', 'message', 'created_at', 'is_read', 'notification_type')
-        )
+        base_qs = Notification.objects.filter(user=request.user).order_by("-created_at", "-id")
+        unread_count = base_qs.filter(is_read=False).count()
+        unread_list = list(base_qs.filter(is_read=False)[:10])
+        read_list = list(base_qs.filter(is_read=True)[:5])
+        user_notifications = unread_list + read_list
 
     except Exception as e:
         logger.error(f"Error loading notifications: {e}")
         user_notifications = []
+        unread_count = 0
 
-    return {"notifications": user_notifications}
+    return {
+        "notifications": user_notifications,
+        "header_notifications": user_notifications,
+        "unread_notifications_count": unread_count,
+    }

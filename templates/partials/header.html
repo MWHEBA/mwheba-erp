@@ -209,48 +209,29 @@
             <div class="notifications dropdown">
                 <button class="btn-icon notification-btn" type="button" id="notificationsDropdown" data-bs-toggle="dropdown" aria-expanded="false">
                     <i class="fas fa-bell"></i>
-                    {% with unread_count=0 %}
-                    {% for notification in notifications %}
-                        {% if not notification.is_read %}
-                            {% with unread_count=unread_count|add:1 %}{% endwith %}
-                        {% endif %}
-                    {% endfor %}
-                    <span class="bg-danger badge-counter notification-badge {% if unread_count == 0 %}d-none{% endif %}">
-                        {{ unread_count }}
+                    <span class="bg-danger badge-counter notification-badge {% if not unread_notifications_count %}d-none{% endif %}">
+                        {% if unread_notifications_count > 99 %}99+{% else %}{{ unread_notifications_count|default:0 }}{% endif %}
                     </span>
-                    {% endwith %}
                 </button>
                 <div class="dropdown-menu dropdown-menu-end notifications-dropdown shadow-lg" aria-labelledby="notificationsDropdown">
                     <div class="dropdown-header d-flex justify-content-between align-items-center py-3">
                         <span class="fw-bold">
                             <i class="fas fa-bell me-2 text-primary"></i>
                             {% trans "التنبيهات" %}
-                            {% if notifications %}
-                                {% regroup notifications by is_read as notifications_by_status %}
-                                {% for status_group in notifications_by_status %}
-                                    {% if not status_group.grouper %}
-                                        <span class="badge bg-danger rounded-pill ms-2">{{ status_group.list|length }}</span>
-                                    {% endif %}
-                                {% endfor %}
-                            {% endif %}
+                            <span class="badge bg-danger rounded-pill ms-2 notification-header-badge {% if not unread_notifications_count %}d-none{% endif %}">
+                                {{ unread_notifications_count|default:0 }}
+                            </span>
                         </span>
-                        {% if notifications %}
-                            {% regroup notifications by is_read as notifications_by_status %}
-                            {% for status_group in notifications_by_status %}
-                                {% if not status_group.grouper and status_group.list|length > 0 %}
-                                <button type="button" class="btn btn-sm btn-outline-primary mark-all-read" data-url="{% url 'core:mark_all_notifications_read' %}">
-                                    <i class="fas fa-check-double"></i>
-                                    <span class="d-none d-md-inline-block">تعليم الكل كمقروء</span>
-                                </button>
-                                {% endif %}
-                            {% endfor %}
-                        {% endif %}
+                        <button type="button" class="btn btn-sm btn-outline-primary mark-all-read {% if not unread_notifications_count %}d-none{% endif %}" data-url="{% url 'core:mark_all_notifications_read' %}">
+                            <i class="fas fa-check-double"></i>
+                            <span class="d-none d-md-inline-block">تعليم الكل كمقروء</span>
+                        </button>
                     </div>
                     
                     <div class="notification-list ps-custom">
-                        {% if notifications %}
+                        {% if header_notifications %}
                             <!-- الإشعارات غير المقروءة -->
-                            {% for notification in notifications %}
+                            {% for notification in header_notifications %}
                                 {% if not notification.is_read %}
                                     <a href="{% if notification.get_link_url %}{{ notification.get_link_url }}{% else %}#{% endif %}" class="notification-item unread" data-id="{{ notification.id }}">
                                         <div class="notification-icon bg-{{ notification.type }}">
@@ -269,7 +250,7 @@
                             {% endfor %}
                             
                             <!-- الإشعارات المقروءة (آخر 5) -->
-                            {% for notification in notifications %}
+                            {% for notification in header_notifications %}
                                 {% if notification.is_read %}
                                     <a href="{% if notification.get_link_url %}{{ notification.get_link_url }}{% else %}#{% endif %}" class="notification-item">
                                         <div class="notification-icon bg-light">

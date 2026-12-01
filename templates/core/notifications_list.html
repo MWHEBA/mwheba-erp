@@ -77,6 +77,11 @@
                         فلترة حسب الحالة
                     </label>
                     <div class="btn-group w-100" role="group">
+                        <a href="?filter=all{% if notification_type != 'all' %}&type={{ notification_type }}{% endif %}" 
+                           class="btn {% if filter_type == 'all' %}btn-primary{% else %}btn-outline-primary{% endif %}">
+                            <i class="fas fa-list me-1"></i>
+                            الكل <span class="badge bg-light text-dark ms-1">{{ total_count }}</span>
+                        </a>
                         <a href="?filter=unread{% if notification_type != 'all' %}&type={{ notification_type }}{% endif %}" 
                            class="btn {% if filter_type == 'unread' %}btn-danger{% else %}btn-outline-danger{% endif %}">
                             <i class="fas fa-exclamation-circle me-1"></i>
@@ -138,6 +143,26 @@
                         {% if type_counts.return_request > 0 %}
                         <option value="return_request" {% if notification_type == 'return_request' %}selected{% endif %}>
                             طلب إرجاع ({{ type_counts.return_request }})
+                        </option>
+                        {% endif %}
+                        {% if type_counts.hr_leave_request > 0 %}
+                        <option value="hr_leave_request" {% if notification_type == 'hr_leave_request' %}selected{% endif %}>
+                            طلبات الإجازات ({{ type_counts.hr_leave_request }})
+                        </option>
+                        {% endif %}
+                        {% if type_counts.hr_attendance > 0 %}
+                        <option value="hr_attendance" {% if notification_type == 'hr_attendance' %}selected{% endif %}>
+                            الحضور والأذونات ({{ type_counts.hr_attendance }})
+                        </option>
+                        {% endif %}
+                        {% if type_counts.hr_payroll > 0 %}
+                        <option value="hr_payroll" {% if notification_type == 'hr_payroll' %}selected{% endif %}>
+                            الرواتب ({{ type_counts.hr_payroll }})
+                        </option>
+                        {% endif %}
+                        {% if type_counts.hr_contract > 0 %}
+                        <option value="hr_contract" {% if notification_type == 'hr_contract' %}selected{% endif %}>
+                            العقود ({{ type_counts.hr_contract }})
                         </option>
                         {% endif %}
                     </select>
@@ -243,7 +268,7 @@
                                     {% endif %}
                                     <button type="button" class="btn btn-sm btn-outline-secondary btn-mark-unread" 
                                             data-id="{{ notification.id }}" 
-                                            data-url="{% url 'core:mark_notification_read' notification.id %}"
+                                            data-url="{% url 'core:mark_notification_unread' notification.id %}"
                                             title="تعليم كغير مقروء">
                                         <i class="fas fa-undo"></i>
                                     </button>
@@ -353,7 +378,7 @@ $(document).ready(function() {
         e.preventDefault();
         
         const $button = $(this);
-        const url = $button.data('url').replace('/mark-read/', '/mark-unread/');
+        const url = $button.data('url');
         
         $.ajax({
             url: url,

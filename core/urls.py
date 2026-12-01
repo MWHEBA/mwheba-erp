@@ -127,6 +127,7 @@ urlpatterns = [
     path('api/notifications/mark-unread/<int:notification_id>/', api.mark_notification_unread, name='mark_notification_unread'),
     path('api/notifications/mark-all-read/', api.mark_all_notifications_read, name='mark_all_notifications_read'),
     path('api/notifications/count/', api.get_notifications_count, name='notifications_count'),
+    path('api/notifications/recent/', api.get_recent_notifications, name='notifications_recent'),
     path('api/notifications/delete-old-read/', api.delete_old_read_notifications, name='delete_old_read_notifications'),
     
     # مسارات API الأساسية

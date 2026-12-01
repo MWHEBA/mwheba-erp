@@ -202,10 +202,10 @@ TEMPLATES = [
                 "core.context_processors.global_settings",
                 "core.context_processors.user_permissions",
                 "core.context_processors.payment_accounts",
+                "core.context_processors.notifications",
                 "utils.context_processors.common_variables",
                 
                 # ❌ REMOVED - مكرر أو غير ضروري - Memory optimization
-                # "core.context_processors.notifications",  # مش مفعل
                 # "core.context_processors.enabled_modules",  # نادر الاستخدام
                 # "utils.context_processors.user_permissions",  # مكرر
                 # "utils.context_processors.breadcrumb_context",  # يدوي أفضل
