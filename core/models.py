@@ -582,7 +582,7 @@ class NotificationPreference(models.Model):
     )
     notify_email = models.BooleanField(
         _("البريد الإلكتروني"),
-        default=False,
+        default=True,
         help_text=_("إرسال إشعارات عبر البريد الإلكتروني")
     )
     email_for_notifications = models.EmailField(
@@ -739,7 +739,14 @@ class NotificationPreference(models.Model):
         """
         الحصول على تفضيلات المستخدم أو إنشاؤها إذا لم تكن موجودة
         """
-        preference, created = cls.objects.get_or_create(user=user)
+        user_email = (getattr(user, "email", "") or "").strip() or None
+        preference, created = cls.objects.get_or_create(
+            user=user,
+            defaults={
+                "notify_email": True,
+                "email_for_notifications": user_email,
+            },
+        )
         return preference
     
     def is_notification_enabled(self, notification_type):

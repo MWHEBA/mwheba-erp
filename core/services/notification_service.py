@@ -65,9 +65,15 @@ class NotificationService:
                 logger.info(f"تم إنشاء إشعار جديد: {title} للمستخدم {user.username}")
             
             # إرسال إشعار بريد إلكتروني إذا كان مفعلاً
-            if preference.notify_email and preference.email_for_notifications:
+            target_email = (preference.email_for_notifications or getattr(user, "email", "") or "").strip()
+            if preference.notify_email and target_email:
                 NotificationService._send_email_notification(
-                    user, title, message, preference.email_for_notifications
+                    user,
+                    title,
+                    message,
+                    target_email,
+                    notification_type=notification_type,
+                    link_url=link_url,
                 )
             
             # إرسال إشعار SMS إذا كان مفعلاً
@@ -358,43 +364,103 @@ class NotificationService:
             return {"total": 0, "unread": 0, "read": 0, "by_type": {}}
     
     @staticmethod
-    def _send_email_notification(user, title, message, email):
+    def _send_email_notification(user, title, message, email, notification_type="info", link_url=None):
         """
         إرسال إشعار عبر البريد الإلكتروني
         (يحتاج إعداد SMTP في settings.py)
         """
         try:
-            from django.core.mail import send_mail
+            import html as html_lib
+            from django.core.mail import send_mail, EmailMultiAlternatives
             from django.conf import settings
-            
-            subject = f"[{SystemSetting.get_site_name()}] {title}"
-            html_message = f"""
-            <html>
-                <body style="font-family: Arial, sans-serif; direction: rtl; text-align: right;">
-                    <div style="background-color: #f8f9fa; padding: 20px; border-radius: 5px;">
-                        <h2 style="color: #333;">{title}</h2>
-                        <p style="color: #666; line-height: 1.6;">{message}</p>
-                        <hr style="border: 1px solid #ddd; margin: 20px 0;">
-                        <p style="color: #999; font-size: 12px;">
-                            هذا إشعار تلقائي من نظام {SystemSetting.get_site_name()}
-                        </p>
-                    </div>
-                </body>
-            </html>
-            """
-            
-            send_mail(
-                subject=subject,
-                message=message,
-                from_email=settings.DEFAULT_FROM_EMAIL,
-                recipient_list=[email],
-                html_message=html_message,
-                fail_silently=True
-            )
-            
-            logger.info(f"تم إرسال إشعار بريد إلكتروني إلى {email}")
-            return True
-            
+            from django.template.loader import render_to_string
+            from django.utils.html import strip_tags
+            from utils.email_utils import get_email_settings_from_db, get_email_connection
+
+            site_name = SystemSetting.get_site_name()
+            subject = f"[{site_name}] {title}"
+            user_name = (user.get_full_name() or getattr(user, "username", "") or "المستخدم").strip()
+
+            # ربط نوع الإشعار بمستوى العرض في القالب
+            template_type = "info"
+            if notification_type in ("success", "warning", "danger", "info"):
+                template_type = notification_type
+            elif "reject" in title or "رفض" in title or "إلغاء" in title:
+                template_type = "danger"
+            elif "اعتماد" in title or "موافقة" in title:
+                template_type = "success"
+
+            action_url = None
+            if link_url:
+                site_url = (getattr(settings, "SITE_URL", "") or "").rstrip("/")
+                action_url = link_url if link_url.startswith("http") else (f"{site_url}{link_url}" if site_url else link_url)
+
+            try:
+                html_message = render_to_string(
+                    "emails/notification_email.html",
+                    {
+                        "notification_title": title,
+                        "notification_message": message,
+                        "notification_details": message,
+                        "notification_type": template_type,
+                        "user_name": user_name,
+                        "action_url": action_url,
+                        "action_text": "عرض التفاصيل",
+                    },
+                )
+            except Exception:
+                safe_title = html_lib.escape(str(title))
+                safe_message = html_lib.escape(str(message))
+                safe_site = html_lib.escape(str(site_name))
+                html_message = f"""
+                <html>
+                    <body style="font-family: Arial, sans-serif; direction: rtl; text-align: right;">
+                        <div style="background-color: #f8f9fa; padding: 20px; border-radius: 5px;">
+                            <h2 style="color: #333;">{safe_title}</h2>
+                            <p style="color: #666; line-height: 1.6;">{safe_message}</p>
+                            <hr style="border: 1px solid #ddd; margin: 20px 0;">
+                            <p style="color: #999; font-size: 12px;">
+                                هذا إشعار تلقائي من نظام {safe_site}
+                            </p>
+                        </div>
+                    </body>
+                </html>
+                """
+
+            db_settings = get_email_settings_from_db()
+            if db_settings and db_settings.get("email_host") and db_settings.get("email_password"):
+                from_email = (
+                    db_settings.get("email_from")
+                    or db_settings.get("email_username")
+                    or settings.DEFAULT_FROM_EMAIL
+                )
+                connection = get_email_connection()
+                msg = EmailMultiAlternatives(
+                    subject=subject,
+                    body=message or strip_tags(html_message),
+                    from_email=from_email,
+                    to=[email],
+                    connection=connection,
+                )
+                msg.attach_alternative(html_message, "text/html")
+                sent_count = msg.send(fail_silently=False)
+            else:
+                sent_count = send_mail(
+                    subject=subject,
+                    message=message,
+                    from_email=settings.DEFAULT_FROM_EMAIL,
+                    recipient_list=[email],
+                    html_message=html_message,
+                    fail_silently=False,
+                )
+
+            if sent_count:
+                logger.info(f"تم إرسال إشعار بريد إلكتروني إلى {email}")
+                return True
+
+            logger.error(f"فشل إرسال إشعار بريد إلكتروني إلى {email}: send_mail returned 0")
+            return False
+
         except Exception as e:
             logger.error(f"خطأ في إرسال إشعار البريد الإلكتروني: {e}")
             return False

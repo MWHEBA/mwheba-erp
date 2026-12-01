@@ -159,7 +159,8 @@ class NotificationPreferenceTest(TestCase):
         self.assertEqual(preference.user, self.user)
         self.assertTrue(preference.enable_inventory_alerts)
         self.assertTrue(preference.notify_in_app)
-        self.assertFalse(preference.notify_email)
+        self.assertTrue(preference.notify_email)
+        self.assertEqual(preference.email_for_notifications, "test@example.com")
 
     def test_get_or_create_for_user(self):
         """اختبار الحصول على تفضيلات أو إنشاؤها"""

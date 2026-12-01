@@ -411,3 +411,73 @@ def test_user_with_only_can_approve_permissions_can_approve_and_reject():
     assert Notification.objects.filter(
         user=emp_user, title="تم رفض طلب الإذن", link_url=f"/hr/permissions/{p2.pk}/"
     ).exists()
+
+
+@pytest.mark.django_db
+def test_email_notifications_enabled_by_default_for_new_employee_preferences():
+    """عند إنشاء تفضيلات جديدة تلقائياً يتم تفعيل notify_email وإرسال الإيميل لبريد المستخدم"""
+    from django.core import mail
+
+    _, hr_user, emp_user, emp = _setup_hr_actors("55")
+    leave_type = LeaveType.objects.create(
+        name_ar="إجازة اعتيادية",
+        code="ANN_MAIL",
+        category="exceptional",
+        max_days_per_year=7,
+    )
+    leave = Leave.objects.create(
+        employee=emp,
+        leave_type=leave_type,
+        start_date=date.today(),
+        end_date=date.today(),
+        days_count=1,
+        reason="ظرف عائلي",
+        status="pending",
+    )
+
+    mail.outbox.clear()
+    hr_client = Client()
+    hr_client.force_login(hr_user)
+    res = hr_client.post(reverse("hr:leave_approve", kwargs={"pk": leave.pk}))
+    assert res.status_code == 200
+
+    assert any(
+        emp_user.email in msg.to and "تم اعتماد طلب الإجازة" in msg.subject
+        for msg in mail.outbox
+    )
+
+
+@pytest.mark.django_db
+def test_notification_service_uses_db_smtp_settings_when_configured(monkeypatch):
+    """التحقق من أن NotificationService يستخدم إعدادات SMTP من SystemSetting لو مكتملة بالباسورد"""
+    from django.core import mail
+    from django.core.mail import get_connection
+    from core.models import SystemSetting
+    from core.services.notification_service import NotificationService
+
+    for k, v in {
+        "email_host": "smtp.custom-db.local",
+        "email_port": "587",
+        "email_username": "hr@custom-db.local",
+        "email_password": "secret-db-password",
+        "email_encryption": "tls",
+        "email_from": "noreply@custom-db.local",
+    }.items():
+        SystemSetting.objects.update_or_create(key=k, defaults={"value": v, "is_active": True})
+
+    locmem_conn = get_connection("django.core.mail.backends.locmem.EmailBackend")
+    monkeypatch.setattr("utils.email_utils.get_email_connection", lambda: locmem_conn)
+
+    _, _, emp_user, _ = _setup_hr_actors("66")
+    mail.outbox.clear()
+    ok = NotificationService._send_email_notification(
+        user=emp_user,
+        title="اختبار إعدادات الداتابيز",
+        message="رسالة اختبارية",
+        email=emp_user.email,
+        notification_type="hr_leave_request",
+    )
+    assert ok is True
+    assert len(mail.outbox) == 1
+    assert mail.outbox[0].from_email == "noreply@custom-db.local"
+    assert emp_user.email in mail.outbox[0].to
