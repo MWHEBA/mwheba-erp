@@ -122,7 +122,7 @@ class DeploymentManager:
                         patterns.append(line)
         
         # إضافة patterns أساسية فقط
-        patterns.extend(['__pycache__', '*.pyc', '.deploy_hashes.json', '*.log', 'deploy_logs', 'scratch', 'scratch/*', 'scripts', 'scripts/*', 'competitors_analysis', 'competitors_analysis/*', 'competitor_analysis', 'competitor_analysis/*'])
+        patterns.extend(['__pycache__', '*.pyc', '.deploy_hashes.json', '.ssh_known_hosts', '*.log', 'deploy_logs', 'scratch', 'scratch/*', 'scripts', 'scripts/*', 'competitors_analysis', 'competitors_analysis/*', 'competitor_analysis', 'competitor_analysis/*'])
         return patterns
 
     def is_ignored(self, file_path):
@@ -155,6 +155,10 @@ class DeploymentManager:
 
         # تجاهل مجلد scripts وكل محتوياته (سكريبتات تطوير وفحص محلية لا ترفع للإنتاج)
         if relative_path.startswith('scripts/') or relative_path == 'scripts' or '/scripts/' in f"/{relative_path}/":
+            return True
+
+        # تجاهل ملف بصمات SSH المحلي
+        if relative_path == '.ssh_known_hosts':
             return True
 
         # تجاهل مجلد دراسة المنافسين بالكامل

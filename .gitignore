@@ -1,0 +1,161 @@
+# Django #
+*.log
+*.pot
+*.pyc
+__pycache__/
+local_settings.py
+db.sqlite3
+db.sqlite3-journal
+db.sqlite3-shm
+db.sqlite3-wal
+test_db.sqlite3
+test_db.sqlite3-journal
+test_db.sqlite3-shm
+test_db.sqlite3-wal
+*.sqlite3
+media
+logs/
+
+# Log backups and temporary analysis files
+logs/*.log.*
+logs/django_*.log
+optimize_production_logs.py
+production_logging_config.py
+production_logging_settings.py
+
+# Backup files
+backups/
+backups/backup_*.sqlite3
+
+# Database snapshots (for development setup)
+.db_snapshots/
+
+# Python #
+*.py[cod]
+*$py.class
+*.so
+.Python
+build/
+develop-eggs/
+dist/
+downloads/
+eggs/
+.eggs/
+lib/
+lib64/
+parts/
+sdist/
+var/
+wheels/
+*.egg-info/
+.installed.cfg
+*.egg
+MANIFEST
+
+# Environment variables
+.env
+.env.production
+.env.local
+.env.*.local
+.env.deploy_temp
+.env.backup
+
+# Multi-deployment system - protect client configs
+deployments/clients.json
+deployments/*/.env
+deployments/*/.env.*
+deployments/*/ssh_key
+deployments/*/ssh_key.pub
+deployments/*/deploy_logs/
+!deployments/template/.env.production.template
+
+# Virtual Environment
+.venv/
+venv/
+ENV/
+env/
+
+# IDE specific files #
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# Kiro IDE configuration
+.kiro/
+
+# Generated static files
+staticfiles/
+
+# macOS
+.DS_Store
+
+# mwheba ERP specific
+# ==================
+
+# Temporary files
+*.tmp
+*.temp
+*_temp.py
+*_backup.py
+scratch/
+
+# Documentation temp files
+*_FIX.md
+*_UPDATE.md
+*_COMPLETE.md
+*_ENHANCEMENT.md
+*_SOLUTION.md
+*_TEMPLATES.md
+system_reset.log
+
+# pytest
+pytest.ini
+.pytest_cache/
+
+# Hypothesis (Property-Based Testing)
+.hypothesis/
+
+# Coverage
+.coverage
+htmlcov/
+
+# SSH Keys and Connection Scripts (Security)
+# ==========================================
+.ssh_known_hosts
+id_rsa*
+id_ed25519*
+*.ppk
+*.pem
+*.key
+connect_and_upload.bat
+quick_upload.bat
+
+# Deploy files
+.deploy_hashes.json
+deployments/*/.deploy_hashes.json
+.temp_deploy/
+deploy_logs/
+strix_runs/
+
+# Server config
+.htaccess
+
+# Backup files
+*.bak
+*.backup
+
+
+
+passenger_wsgi.py
+
+test_media/*
+
+*.sql
+*.xlsm
+
+*.sql*
+
+# Competitor Analysis & Research (Strictly Excluded)
+competitors_analysis/
+competitor_analysis/
