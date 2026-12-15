@@ -6,6 +6,8 @@
 import json
 import logging
 from django.http import JsonResponse, HttpResponse
+from django.utils.http import url_has_allowed_host_and_scheme
+from urllib.parse import urlencode
 from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_http_methods
 from django.utils.decorators import method_decorator
@@ -257,6 +259,18 @@ def security_incident_report(request):
         return JsonResponse({'error': 'Incident logging failed'}, status=500)
 
 
+def _set_csrf_cookie(request, response, new_token):
+    """تعيين كوكي الـ CSRF مع احترام إعدادات الأمان في Django وفرض secure على HTTPS."""
+    from django.conf import settings
+    response.set_cookie(
+        getattr(settings, 'CSRF_COOKIE_NAME', 'csrftoken'),
+        new_token,
+        secure=bool(getattr(settings, 'CSRF_COOKIE_SECURE', False)) or request.is_secure(),
+        httponly=getattr(settings, 'CSRF_COOKIE_HTTPONLY', False),
+        samesite=getattr(settings, 'CSRF_COOKIE_SAMESITE', 'Lax'),
+    )
+
+
 def csrf_failure(request, reason=""):
     """
     ✅ معالج أخطاء CSRF المخصص للنظام - الاسترداد الجذري من أخطاء الرموز الأمنية
@@ -287,14 +301,18 @@ def csrf_failure(request, reason=""):
             'reload_required': False,
             'message': 'تم تحديث رمز الأمان، يرجى إعادة المحاولة.'
         }, status=403)
-        response.set_cookie('csrftoken', new_token, samesite='Lax')
+        _set_csrf_cookie(request, response, new_token)
         return response
 
     # 2. إذا كان المستخدم مسجل دخوله بالفعل (أثناء تصفح النظام أو محاولة دخول مكررة)
     if hasattr(request, 'user') and request.user.is_authenticated:
         referer = request.META.get('HTTP_REFERER')
         host = request.get_host()
-        if referer and host in referer:
+        if referer and url_has_allowed_host_and_scheme(
+            url=referer,
+            allowed_hosts={host},
+            require_https=request.is_secure(),
+        ):
             try:
                 messages.info(request, "تم تجديد جلسة الأمان الخاصة بك تلقائياً، يرجى إعادة المحاولة.")
             except Exception:
@@ -302,7 +320,7 @@ def csrf_failure(request, reason=""):
             response = redirect(referer)
         else:
             response = redirect(getattr(settings, 'LOGIN_REDIRECT_URL', '/'))
-        response.set_cookie('csrftoken', new_token, samesite='Lax')
+        _set_csrf_cookie(request, response, new_token)
         return response
 
     # 3. إذا كان الطلب من صفحة تسجيل الدخول
@@ -312,7 +330,7 @@ def csrf_failure(request, reason=""):
         except Exception:
             pass
         response = redirect(login_url)
-        response.set_cookie('csrftoken', new_token, samesite='Lax')
+        _set_csrf_cookie(request, response, new_token)
         return response
 
     # 4. إذا كان مستخدم غير مسجل يحاول إرسال نموذج في صفحة محمية
@@ -320,6 +338,6 @@ def csrf_failure(request, reason=""):
         messages.warning(request, "انتهت صلاحية الجلسة، يرجى تسجيل الدخول للمتابعة.")
     except Exception:
         pass
-    response = redirect(f"{login_url}?next={request.path}")
-    response.set_cookie('csrftoken', new_token, samesite='Lax')
+    response = redirect(f"{login_url}?{urlencode({'next': request.path})}")
+    _set_csrf_cookie(request, response, new_token)
     return response

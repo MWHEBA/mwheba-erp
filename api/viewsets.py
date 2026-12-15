@@ -171,7 +171,7 @@ class StockViewSet(viewsets.ModelViewSet):
         """المخزون حسب المخزن"""
         warehouse_id = request.query_params.get('warehouse_id')
         if warehouse_id:
-            stocks = self.queryset.filter(warehouse_id=warehouse_id)
+            stocks = self.get_queryset().filter(warehouse_id=warehouse_id)
             serializer = self.get_serializer(stocks, many=True)
             return Response(serializer.data)
         return Response({'error': 'warehouse_id مطلوب'}, status=400)
@@ -293,8 +293,12 @@ class PurchaseViewSet(viewsets.ModelViewSet):
     @action(detail=False, methods=['get'])
     def recent(self, request):
         """آخر المشتريات"""
-        limit = int(request.query_params.get('limit', 10))
-        purchases = self.queryset.order_by('-created_at')[:limit]
+        try:
+            limit = int(request.query_params.get('limit', 10))
+        except (TypeError, ValueError):
+            limit = 10
+        limit = max(1, min(limit, 100))
+        purchases = self.get_queryset().order_by('-created_at')[:limit]
         serializer = self.get_serializer(purchases, many=True)
         return Response(serializer.data)
 
@@ -374,15 +378,31 @@ class JournalEntryViewSet(viewsets.ModelViewSet):
     
     @action(detail=True, methods=['post'])
     def post_entry(self, request, pk=None):
-        """ترحيل القيد"""
-        entry = self.get_object()
-        if entry.status == 'posted':
+        """ترحيل القيد عبر المسار الرسمي مع التحقق من الصلاحية وقفل الفترة ومنع التزامن"""
+        from django.core.exceptions import ValidationError as DjangoValidationError
+        from django.db import transaction
+
+        if not (
+            request.user.is_superuser
+            or getattr(request.user, 'is_admin', False)
+            or request.user.has_perm('financial.change_journalentry')
+        ):
             return Response(
-                {'error': 'القيد مرحل بالفعل'},
+                {'error': 'ليس لديك صلاحية ترحيل القيود المحاسبية'},
+                status=status.HTTP_403_FORBIDDEN
+            )
+
+        target = self.get_object()
+        try:
+            with transaction.atomic():
+                entry = JournalEntry.objects.select_for_update().get(pk=target.pk)
+                entry.validate_period_lock()
+                entry.post(user=request.user)
+        except DjangoValidationError as e:
+            return Response(
+                {'error': '; '.join(e.messages) if hasattr(e, 'messages') else str(e)},
                 status=status.HTTP_400_BAD_REQUEST
             )
-        
-        entry.status = 'posted'
-        entry.save()
+
         serializer = self.get_serializer(entry)
         return Response(serializer.data)

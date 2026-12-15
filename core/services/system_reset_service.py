@@ -439,7 +439,8 @@ class SystemResetService:
                         elif db_engine == 'mysql':
                             for table in tables_to_reset:
                                 try:
-                                    cursor.execute(f"ALTER TABLE `{table}` AUTO_INCREMENT = 1;")
+                                    quoted_table = connection.ops.quote_name(table)
+                                    cursor.execute(f"ALTER TABLE {quoted_table} AUTO_INCREMENT = 1;")
                                 except Exception:
                                     pass
                 except Exception as e:

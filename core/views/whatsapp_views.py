@@ -4,6 +4,7 @@
 MWHEBA ERP — WhatsApp Views, 4-Tab Settings & Secure Webhook Endpoints
 """
 import json
+import os
 import time
 import logging
 from django.conf import settings
@@ -622,23 +623,31 @@ def whatsapp_download_document_pdf(request):
     ct_id = request.GET.get('content_type_id')
     obj_id = request.GET.get('object_id')
     if not ct_id or not obj_id:
-        return HttpResponseBadRequest("معرف المستند غير مكتمل")
+        return HttpResponseBadRequest("معرف المستند غير مكتمل", content_type="text/plain; charset=utf-8")
 
     try:
         content_type = ContentType.objects.get(id=ct_id)
         model_class = content_type.model_class()
-        content_object = model_class.objects.get(pk=obj_id)
+        if model_class is None:
+            return HttpResponseBadRequest("نوع المستند غير صالح", content_type="text/plain; charset=utf-8")
     except Exception as e:
-        return HttpResponseBadRequest(f"المستند غير موجود: {e}")
+        logger.warning(f"Failed to resolve WhatsApp PDF content_type (ct={ct_id}): {e}")
+        return HttpResponseBadRequest("نوع المستند غير صالح", content_type="text/plain; charset=utf-8")
 
-    # التحقق من صلاحية مشاهدة المستند نفسه دون اشتراط صلاحية الواتساب السحابية
-    if content_object and not request.user.is_superuser and not request.user.is_staff:
-        app_label = content_object._meta.app_label
-        model_name = content_object._meta.model_name
+    # التحقق من صلاحية مشاهدة المستند قبل الاستعلام عنه لمنع كشف وجود السجلات
+    if not request.user.is_superuser and not request.user.is_staff:
+        app_label = model_class._meta.app_label
+        model_name = model_class._meta.model_name
         view_perm = f"{app_label}.view_{model_name}"
         change_perm = f"{app_label}.change_{model_name}"
         if not request.user.has_perm(view_perm) and not request.user.has_perm(change_perm):
-            return HttpResponseForbidden("ليس لديك الصلاحية لتحميل هذا المستند")
+            return HttpResponseForbidden("ليس لديك الصلاحية لتحميل هذا المستند", content_type="text/plain; charset=utf-8")
+
+    try:
+        content_object = model_class.objects.get(pk=obj_id)
+    except Exception as e:
+        logger.warning(f"Failed to resolve WhatsApp PDF target (ct={ct_id}, obj={obj_id}): {e}")
+        return HttpResponseBadRequest("المستند غير موجود", content_type="text/plain; charset=utf-8")
 
     extra_params = {
         'from_date': request.GET.get('from_date', ''),
@@ -648,14 +657,15 @@ def whatsapp_download_document_pdf(request):
     try:
         pdf_bytes, filename = DocumentDispatcher.render_document_pdf_bytes(content_object, extra_params=extra_params)
         if not pdf_bytes:
-            return HttpResponseBadRequest("تعذر توليد ملف الـ PDF لهذا المستند")
+            return HttpResponseBadRequest("تعذر توليد ملف الـ PDF لهذا المستند", content_type="text/plain; charset=utf-8")
 
+        safe_filename = os.path.basename(str(filename or 'document.pdf')).replace('"', '').replace('\r', '').replace('\n', '') or 'document.pdf'
         response = HttpResponse(pdf_bytes, content_type='application/pdf')
-        response['Content-Disposition'] = f'attachment; filename="{filename}"'
+        response['Content-Disposition'] = f'attachment; filename="{safe_filename}"'
         return response
     except Exception as e:
         logger.exception(f"Error rendering PDF for manual WhatsApp: {e}")
-        return HttpResponseBadRequest(f"خطأ أثناء توليد الـ PDF: {e}")
+        return HttpResponseBadRequest("خطأ أثناء توليد الـ PDF", content_type="text/plain; charset=utf-8")
 
 
 @login_required
@@ -767,7 +777,9 @@ def whatsapp_webhook_view(request):
         
         if mode == "subscribe" and expected_token and token == expected_token:
             logger.info("✅ تم التحقق من اشتراك Meta Webhook بنجاح")
-            return HttpResponse(challenge, content_type="text/plain")
+            response = HttpResponse(challenge or "", content_type="text/plain; charset=utf-8")
+            response["X-Content-Type-Options"] = "nosniff"
+            return response
         logger.warning(f"❌ فشل التحقق من Meta Webhook token: {token}")
         return HttpResponseForbidden("Forbidden")
 
@@ -776,13 +788,15 @@ def whatsapp_webhook_view(request):
 
     payload_bytes = request.body
 
-    # 2. فحص توقيع HMAC-SHA256
+    # 2. فحص توقيع HMAC-SHA256 (Fail-Closed: يرفض الطلب إذا لم يكن app_secret مهيأً)
     sig_header = request.headers.get("X-Hub-Signature-256", "")
     config = WhatsAppService.get_config()
-    if config.get("app_secret"):
-        if not sig_header or not WhatsAppService.verify_webhook_signature(payload_bytes, sig_header):
-            logger.error("❌ توقيع Webhook مفقود أو غير صالح (Missing/Invalid HMAC Signature)")
-            return HttpResponseForbidden("Invalid signature")
+    if not config.get("app_secret"):
+        logger.error("❌ رفض Webhook: لم يتم تكوين app_secret للتحقق من التوقيع")
+        return HttpResponseForbidden("Webhook signature verification not configured")
+    if not sig_header or not WhatsAppService.verify_webhook_signature(payload_bytes, sig_header):
+        logger.error("❌ توقيع Webhook مفقود أو غير صالح (Missing/Invalid HMAC Signature)")
+        return HttpResponseForbidden("Invalid signature")
 
     try:
         data = json.loads(payload_bytes)
@@ -2038,11 +2052,22 @@ def whatsapp_cost_analytics_api(request):
     if not request.user.is_superuser and not request.user.has_perm('core.can_send_whatsapp') and not request.user.is_staff:
         return JsonResponse({'success': False, 'error': _('غير مصرح')}, status=403)
 
-    account_id = request.GET.get('account_id')
-    days = int(request.GET.get('days', 30))
+    account_id_raw = request.GET.get('account_id')
+    parsed_account_id = None
+    if account_id_raw:
+        try:
+            parsed_account_id = int(account_id_raw)
+        except (TypeError, ValueError):
+            return JsonResponse({'success': False, 'error': _('معرف الحساب غير صالح')}, status=400)
+
+    try:
+        days = int(request.GET.get('days', 30))
+    except (TypeError, ValueError):
+        days = 30
+    days = max(1, min(days, 365))
 
     from core.services.whatsapp_cost_service import WhatsAppCostService
-    summary = WhatsAppCostService.get_cost_analytics_summary(account_id=int(account_id) if account_id else None, days=days)
+    summary = WhatsAppCostService.get_cost_analytics_summary(account_id=parsed_account_id, days=days)
     return JsonResponse({'success': True, 'summary': summary})
 
 

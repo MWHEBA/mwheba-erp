@@ -6,8 +6,16 @@ from django.urls import reverse
 from django.conf import settings
 from datetime import datetime, timedelta
 import logging
+import re
 
 logger = logging.getLogger(__name__)
+
+
+def _sanitize_tab(tab_value, default):
+    """تطهير قيمة التبويب لمنع حقن معاملات غير صالحة في رابط إعادة التوجيه."""
+    if isinstance(tab_value, str) and re.fullmatch(r'[a-zA-Z0-9_-]{1,50}', tab_value):
+        return tab_value
+    return default
 
 from supplier.models import Supplier
 from purchase.models import Purchase
@@ -356,7 +364,7 @@ def company_settings(request):
             SystemSetting.invalidate_all_system_caches()
 
         messages.success(request, "تم حفظ إعدادات المنشـأة بنجاح ✅")
-        active_tab = request.POST.get("active_tab", "basic")
+        active_tab = _sanitize_tab(request.POST.get("active_tab", "basic"), "basic")
         return redirect(f"{reverse('core:company_settings')}?tab={active_tab}")
 
     # جلب الإعدادات الحالية
@@ -535,7 +543,7 @@ def operations_settings(request):
                 SystemSetting.invalidate_all_system_caches()
 
             messages.success(request, "تم حفظ سياسات التشغيل بنجاح ✅")
-            active_tab = request.POST.get("active_tab", "invoices")
+            active_tab = _sanitize_tab(request.POST.get("active_tab", "invoices"), "invoices")
             return redirect(f"{reverse('core:operations_settings')}?tab={active_tab}")
         else:
             messages.error(request, "حدث خطأ أثناء حفظ السياسات، يرجى مراجعة الحقول")
@@ -709,7 +717,7 @@ def system_settings(request):
                 SystemSetting.invalidate_all_system_caches()
 
             messages.success(request, "تم حفظ إعدادات النظام بنجاح ✅")
-            active_tab = request.POST.get("active_tab", "general")
+            active_tab = _sanitize_tab(request.POST.get("active_tab", "general"), "general")
             return redirect(f"{reverse('core:system_settings')}?tab={active_tab}")
         else:
             messages.error(request, "حدث خطأ أثناء حفظ الإعدادات، يرجى مراجعة الحقول")
