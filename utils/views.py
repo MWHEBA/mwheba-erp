@@ -5,7 +5,6 @@ from django.http import HttpResponse, JsonResponse
 from django.contrib import messages
 from django.utils.translation import gettext_lazy as _
 from django.conf import settings
-from django.views.decorators.csrf import csrf_exempt
 from django.utils import timezone
 from django.db import models
 import os

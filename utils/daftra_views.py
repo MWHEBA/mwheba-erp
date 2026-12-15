@@ -5,13 +5,15 @@
 """
 
 import os
+import re
 import json
 import logging
 from django.http import JsonResponse, StreamingHttpResponse
 from django.views.decorators.http import require_http_methods
-from django.views.decorators.csrf import csrf_exempt
 from users.decorators import require_admin
 from .daftra_sync import DaftraSync
+
+_DAFTRA_SUBDOMAIN_RE = re.compile(r'^[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?$')
 
 logger = logging.getLogger(__name__)
 
@@ -96,7 +98,6 @@ def sync_progress_generator(sync_type='customers', user=None):
         }) + '\n'
 
 
-@csrf_exempt
 @require_admin(return_json=True)
 @require_http_methods(["POST"])
 def sync_customers(request):
@@ -113,7 +114,6 @@ def sync_customers(request):
     return response
 
 
-@csrf_exempt
 @require_admin(return_json=True)
 @require_http_methods(["POST"])
 def sync_suppliers(request):
@@ -130,7 +130,6 @@ def sync_suppliers(request):
     return response
 
 
-@csrf_exempt
 @require_admin(return_json=True)
 @require_http_methods(["POST"])
 def sync_suppliers_old(request):
@@ -175,7 +174,6 @@ def sync_suppliers_old(request):
         })
 
 
-@csrf_exempt
 @require_admin(return_json=True)
 @require_http_methods(["POST"])
 def test_daftra_connection(request):
@@ -187,6 +185,9 @@ def test_daftra_connection(request):
 
         if not domain or not api_key:
             return JsonResponse({'success': False, 'message': 'النطاق ومفتاح API مطلوبان'})
+
+        if not _DAFTRA_SUBDOMAIN_RE.fullmatch(domain):
+            return JsonResponse({'success': False, 'message': 'صيغة النطاق غير صالحة'}, status=400)
 
         import requests as req
         url = f'https://{domain}.daftra.com/api2/clients'

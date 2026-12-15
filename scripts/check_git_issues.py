@@ -144,17 +144,12 @@ class GitGuardianClient:
         }
 
     def _get(self, endpoint: str, params: Optional[Dict[str, Any]] = None) -> Any:
-        import urllib.request
-        import urllib.parse
+        import requests
 
         url = f"{self.base_url}{endpoint}"
-        if params:
-            qs = urllib.parse.urlencode(params)
-            url = f"{url}?{qs}"
-
-        req = urllib.request.Request(url, headers=self.headers)
-        with urllib.request.urlopen(req, timeout=15) as res:
-            return json.loads(res.read().decode("utf-8"))
+        res = requests.get(url, headers=self.headers, params=params, timeout=15)
+        res.raise_for_status()
+        return res.json()
 
     def get_sources_for_repo(self, repo_full_name: str) -> List[Dict[str, Any]]:
         """العثور على معرّفات المستودع في GitGuardian المطابقة لهذا المشروع فقط"""

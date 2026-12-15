@@ -123,8 +123,8 @@ class CustomPasswordValidator:
     def _check_breached_password(self, password):
         """التحقق من قاعدة بيانات كلمات المرور المخترقة (HaveIBeenPwned)"""
         try:
-            # حساب SHA-1 hash لكلمة المرور
-            sha1_hash = hashlib.sha1(password.encode('utf-8')).hexdigest().upper()
+            # حساب SHA-1 hash لكلمة المرور (مطلوب ببروتوكول HIBP k-anonymity)
+            sha1_hash = hashlib.sha1(password.encode('utf-8'), usedforsecurity=False).hexdigest().upper()
             prefix = sha1_hash[:5]
             suffix = sha1_hash[5:]
             

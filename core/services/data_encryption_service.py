@@ -469,33 +469,36 @@ class DataEncryptionService:
                 validation_result['errors'].append("Master key validation failed")
             
             # Test 3: File encryption
+            import tempfile
             test_file_content = b"Test file content for encryption"
-            test_file_path = "/tmp/test_encryption_file.txt"
-            
+            test_file_path = None
+            encrypted_file = None
+            decrypted_file = None
+
             try:
-                with open(test_file_path, 'wb') as f:
+                with tempfile.NamedTemporaryFile(delete=False, suffix=".txt") as f:
                     f.write(test_file_content)
-                
+                    test_file_path = f.name
+
                 encrypted_file = self.encrypt_file(test_file_path)
                 decrypted_file = self.decrypt_file(encrypted_file)
-                
+
                 with open(decrypted_file, 'rb') as f:
                     decrypted_content = f.read()
-                
+
                 if decrypted_content == test_file_content:
                     validation_result['tests_passed'] += 1
                 else:
                     validation_result['tests_failed'] += 1
                     validation_result['errors'].append("File encryption test failed")
-                
-                # Cleanup
-                for file_path in [test_file_path, encrypted_file, decrypted_file]:
-                    if os.path.exists(file_path):
-                        os.unlink(file_path)
-                        
+
             except Exception as e:
                 validation_result['tests_failed'] += 1
                 validation_result['errors'].append(f"File encryption test error: {e}")
+            finally:
+                for file_path in [test_file_path, encrypted_file, decrypted_file]:
+                    if file_path and os.path.exists(file_path):
+                        os.unlink(file_path)
             
             # Set overall status
             if validation_result['tests_failed'] > 0:

@@ -21,10 +21,11 @@ class Command(BaseCommand):
         # ── 1. فحص last_login و date_joined مباشرة من DB ──────────
         # جلب اسم الجدول الفعلي من الـ model
         user_table = User._meta.db_table  # users_user
+        quoted_table = connection.ops.quote_name(user_table)
 
         with connection.cursor() as cursor:
             cursor.execute(
-                f"SELECT id, username, last_login, date_joined FROM {user_table}"
+                f"SELECT id, username, last_login, date_joined FROM {quoted_table}"  # nosec B608 - quoted model db_table
             )
             rows = cursor.fetchall()
 
@@ -65,8 +66,12 @@ class Command(BaseCommand):
         from django.utils import timezone
         from datetime import datetime
 
+        allowed_fields = {'last_login', 'date_joined'}
         for user_id, username, issues in errors:
             for field, bad_value in issues:
+                if field not in allowed_fields:
+                    continue
+                quoted_field = connection.ops.quote_name(field)
                 try:
                     # محاولة تحويل الـ string لـ datetime
                     if bad_value:
@@ -81,7 +86,7 @@ class Command(BaseCommand):
 
                     with connection.cursor() as cursor:
                         cursor.execute(
-                            f"UPDATE {user_table} SET {field} = %s WHERE id = %s",
+                            f"UPDATE {quoted_table} SET {quoted_field} = %s WHERE id = %s",  # nosec B608 - allowlisted quoted identifiers
                             [dt, user_id]
                         )
                     fixed += 1

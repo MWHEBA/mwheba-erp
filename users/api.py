@@ -3,7 +3,7 @@
 """
 from rest_framework.views import APIView
 from rest_framework.response import Response
-from rest_framework.permissions import AllowAny, IsAuthenticated
+from rest_framework.permissions import AllowAny, IsAuthenticated, IsAdminUser
 from rest_framework import status
 from django.contrib.auth import authenticate
 from django.utils import timezone
@@ -60,10 +60,10 @@ class LoginAPIView(APIView):
 
 class RegisterAPIView(APIView):
     """
-    # واجهة برمجة التطبيق لتسجيل المستخدمين الجدد
+    # واجهة برمجة التطبيق لتسجيل المستخدمين الجدد (مقصورة على مديري النظام)
     """
 
-    permission_classes = [AllowAny]
+    permission_classes = [IsAdminUser]
     throttle_classes = [RegisterRateThrottle]
 
     def post(self, request):

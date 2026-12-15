@@ -12,7 +12,6 @@ from django.db import transaction
 from django.http import JsonResponse
 from django.utils import timezone
 from django.utils.translation import gettext as _
-from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_http_methods, require_POST
 from django.core.exceptions import ValidationError
 from datetime import date, datetime, timedelta

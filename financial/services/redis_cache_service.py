@@ -11,9 +11,29 @@ from typing import Dict, List, Optional, Any, Union
 from datetime import date, datetime, timedelta
 import logging
 import hashlib
-import pickle
 
 logger = logging.getLogger(__name__)
+
+
+def _redis_json_default(obj: Any) -> Any:
+    """ترميز الأنواع غير القياسية (Decimal / datetime / date) بصيغة JSON آمنة"""
+    if isinstance(obj, Decimal):
+        return str(obj)
+    if isinstance(obj, datetime):
+        return {"__redis_type__": "datetime", "value": obj.isoformat()}
+    if isinstance(obj, date):
+        return {"__redis_type__": "date", "value": obj.isoformat()}
+    raise TypeError(f"Object of type {type(obj).__name__} is not JSON serializable")
+
+
+def _redis_json_object_hook(obj: Dict[str, Any]) -> Any:
+    """فك ترميز الأنواع الخاصة المسترجعة من JSON"""
+    rtype = obj.get("__redis_type__")
+    if rtype == "datetime":
+        return datetime.fromisoformat(obj["value"])
+    if rtype == "date":
+        return date.fromisoformat(obj["value"])
+    return obj
 
 
 class RedisFinancialCache:
@@ -54,7 +74,7 @@ class RedisFinancialCache:
                     port=self.redis_port,
                     db=self.redis_db,
                     password=self.redis_password,
-                    decode_responses=False,  # للتعامل مع البيانات المخزنة بـ pickle
+                    decode_responses=False,  # التعامل مع بايتات JSON UTF-8
                 )
                 # اختبار الاتصال
                 self.redis_client.ping()
@@ -103,13 +123,14 @@ class RedisFinancialCache:
                 for item in data
             ]
 
-        return pickle.dumps(data)
+        return json.dumps(data, default=_redis_json_default, ensure_ascii=False).encode("utf-8")
 
     def _deserialize_data(self, data: bytes) -> Any:
         """
-        إلغاء تسلسل البيانات
+        إلغاء تسلسل البيانات من JSON بأمان
         """
-        result = pickle.loads(data)
+        raw_text = data.decode("utf-8") if isinstance(data, (bytes, bytearray)) else str(data)
+        result = json.loads(raw_text, object_hook=_redis_json_object_hook)
 
         # تحويل string إلى Decimal
         if isinstance(result, dict):
@@ -211,7 +232,13 @@ class RedisFinancialCache:
             if self.redis_available:
                 data = self.redis_client.get(key)
                 if data:
-                    return self._deserialize_data(data)
+                    try:
+                        return self._deserialize_data(data)
+                    except (UnicodeDecodeError, json.JSONDecodeError, ValueError) as exc:
+                        # مسح مفاتيح pickle القديمة التالفة تلقائياً بدون كسر التقارير
+                        logger.warning(f"حذف مفتاح كاش قديم غير متوافق ({key}): {exc}")
+                        self.redis_client.delete(key)
+                        return default
             else:
                 # استخدام Django cache كبديل
                 return cache.get(key, default)

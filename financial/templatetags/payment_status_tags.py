@@ -2,8 +2,7 @@
 Template tags لعرض حالة الربط المالي للدفعات
 """
 from django import template
-from django.utils.safestring import mark_safe
-from django.utils.html import format_html
+from django.utils.html import format_html, format_html_join
 
 register = template.Library()
 
@@ -127,35 +126,47 @@ def payment_actions_buttons(payment, user):
     # زر التعديل
     if payment.can_edit:
         buttons.append(
-            '<button class="btn btn-sm btn-outline-primary me-1" '
-            'onclick="editPayment({})" title="تعديل الدفعة">'
-            '<i class="fas fa-edit"></i></button>'.format(payment.id)
+            format_html(
+                '<button class="btn btn-sm btn-outline-primary me-1" '
+                'onclick="editPayment({})" title="تعديل الدفعة">'
+                '<i class="fas fa-edit"></i></button>',
+                payment.id,
+            )
         )
 
     # زر إلغاء الترحيل
     if payment.can_unpost and user.has_perm("financial.can_unpost_payments"):
         buttons.append(
-            '<button class="btn btn-sm btn-outline-warning me-1" '
-            'onclick="unpostPayment({})" title="إلغاء الترحيل">'
-            '<i class="fas fa-undo"></i></button>'.format(payment.id)
+            format_html(
+                '<button class="btn btn-sm btn-outline-warning me-1" '
+                'onclick="unpostPayment({})" title="إلغاء الترحيل">'
+                '<i class="fas fa-undo"></i></button>',
+                payment.id,
+            )
         )
 
     # زر عرض التاريخ
     buttons.append(
-        '<button class="btn btn-sm btn-outline-info me-1" '
-        'onclick="showPaymentHistory({})" title="تاريخ التغييرات">'
-        '<i class="fas fa-history"></i></button>'.format(payment.id)
+        format_html(
+            '<button class="btn btn-sm btn-outline-info me-1" '
+            'onclick="showPaymentHistory({})" title="تاريخ التغييرات">'
+            '<i class="fas fa-history"></i></button>',
+            payment.id,
+        )
     )
 
     # زر الحذف
     if payment.can_delete:
         buttons.append(
-            '<button class="btn btn-sm btn-outline-danger" '
-            'onclick="deletePayment({})" title="حذف الدفعة">'
-            '<i class="fas fa-trash"></i></button>'.format(payment.id)
+            format_html(
+                '<button class="btn btn-sm btn-outline-danger" '
+                'onclick="deletePayment({})" title="حذف الدفعة">'
+                '<i class="fas fa-trash"></i></button>',
+                payment.id,
+            )
         )
 
-    return mark_safe("".join(buttons))
+    return format_html_join("", "{}", ((btn,) for btn in buttons))
 
 
 @register.simple_tag

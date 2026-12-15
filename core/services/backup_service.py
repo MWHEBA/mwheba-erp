@@ -946,40 +946,43 @@ class BackupService:
         """Restore media archive safely with path traversal protection (Anti-Zip/Tar Slip)"""
         media_root = Path(settings.MEDIA_ROOT)
         media_root.mkdir(parents=True, exist_ok=True)
-        
+        resolved_root = media_root.resolve()
+
         if file_path.name.endswith(('.tar.gz', '.tgz', '.tar')):
             with tarfile.open(file_path, 'r:*') as tar:
                 for member in tar.getmembers():
-                    # Zip/Tar Slip protection
-                    target_path = (media_root / member.name).resolve()
-                    if not str(target_path).startswith(str(media_root.resolve())):
+                    if member.issym() or member.islnk() or member.isdev():
+                        raise Exception(f"Security Alert: Unsafe tar member type ({member.name})")
+                    target_path = (resolved_root / member.name).resolve()
+                    if not target_path.is_relative_to(resolved_root):
                         raise Exception(f"Security Alert: Path traversal attempt in tar archive ({member.name})")
-                tar.extractall(path=str(media_root))
+                tar.extractall(path=str(resolved_root), filter='data')
         elif file_path.name.endswith('.zip'):
             with zipfile.ZipFile(file_path, 'r') as zipf:
                 for member in zipf.namelist():
-                    target_path = (media_root / member).resolve()
-                    if not str(target_path).startswith(str(media_root.resolve())):
+                    target_path = (resolved_root / member).resolve()
+                    if not target_path.is_relative_to(resolved_root):
                         raise Exception(f"Security Alert: Path traversal attempt in zip archive ({member})")
-                zipf.extractall(path=str(media_root))
-                
+                zipf.extractall(path=str(resolved_root))  # nosec B202 - members validated above via is_relative_to
+
         return {'type': 'media', 'file': file_path.name, 'status': 'completed'}
 
     def _restore_full_zip_archive(self, zip_path: Path) -> Dict[str, Any]:
         """Extract and restore full package (DB + Media + Encryption Key) atomically"""
         temp_extract_dir = self.backup_dir / f"temp_full_extract_{timezone.now().strftime('%Y%m%d_%H%M%S')}"
         temp_extract_dir.mkdir(parents=True, exist_ok=True)
-        
+        resolved_temp = temp_extract_dir.resolve()
+
         restored_components = []
         details = {}
-        
+
         try:
             with zipfile.ZipFile(zip_path, 'r') as zipf:
                 for member in zipf.namelist():
-                    target_path = (temp_extract_dir / member).resolve()
-                    if not str(target_path).startswith(str(temp_extract_dir.resolve())):
+                    target_path = (resolved_temp / member).resolve()
+                    if not target_path.is_relative_to(resolved_temp):
                         raise Exception(f"Security Alert: Zip Slip detected in {member}")
-                zipf.extractall(path=str(temp_extract_dir))
+                zipf.extractall(path=str(resolved_temp))  # nosec B202 - members validated above via is_relative_to
             
             # 1. Restore Encryption Key if included
             enc_key_file = temp_extract_dir / 'encryption.key'

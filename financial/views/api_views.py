@@ -14,7 +14,6 @@ from django.http import JsonResponse, HttpResponse
 from django.conf import settings
 from django.utils import timezone
 from django.utils.translation import gettext as _
-from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_http_methods
 from django.contrib.contenttypes.models import ContentType
 from datetime import date, datetime, timedelta
@@ -1073,7 +1072,7 @@ def balance_sheet(request):
 
     # 3. إدارة التخزين المؤقت (Cache Key)
     cache_key_data = f"bs_v2_{as_of_date}_{comparison_date}_{account_level}_{hide_zero_balances}"
-    cache_key = f"report_bs_{hashlib.md5(cache_key_data.encode()).hexdigest()}"
+    cache_key = f"report_bs_{hashlib.md5(cache_key_data.encode(), usedforsecurity=False).hexdigest()}"
 
     cached_data = None
     if use_cache and not export_format:
@@ -1300,7 +1299,7 @@ def income_statement(request):
 
     # 3. إدارة التخزين المؤقت
     cache_key_data = f"inc_v2_{date_from}_{date_to}_{comp_date_from}_{comp_date_to}_{cost_center_id}_{account_level}_{hide_zero_balances}_{include_unposted}"
-    cache_key = f"report_inc_{hashlib.md5(cache_key_data.encode()).hexdigest()}"
+    cache_key = f"report_inc_{hashlib.md5(cache_key_data.encode(), usedforsecurity=False).hexdigest()}"
 
     cached_data = None
     if use_cache and not export_format and not include_unposted:
@@ -1542,7 +1541,7 @@ def cash_flow_statement(request):
     cached_data = None
     if use_cache:
         cache_key_raw = f"cf_stmt_{date_from}_{date_to}_{comp_date_from}_{comp_date_to}_{cost_center_id}_{account_level}_{hide_zero_balances}_{include_unposted}"
-        cache_key = f"cf_report_{hashlib.md5(cache_key_raw.encode()).hexdigest()}"
+        cache_key = f"cf_report_{hashlib.md5(cache_key_raw.encode(), usedforsecurity=False).hexdigest()}"
         cached_data = cache.get(cache_key)
 
     if cached_data:
@@ -1883,7 +1882,7 @@ def financial_analytics(request):
     cached_data = None
     if use_cache:
         cache_key_raw = f"fa_stmt_{date_from}_{date_to}_{comp_date_from}_{comp_date_to}_{cost_center_id}_{include_unposted}"
-        cache_key = f"fa_report_{hashlib.md5(cache_key_raw.encode()).hexdigest()}"
+        cache_key = f"fa_report_{hashlib.md5(cache_key_raw.encode(), usedforsecurity=False).hexdigest()}"
         cached_data = cache.get(cache_key)
 
     if cached_data:

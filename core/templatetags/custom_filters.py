@@ -1,5 +1,4 @@
 from django import template
-from django.utils.safestring import mark_safe
 from django.utils.html import format_html
 from django.urls import reverse
 from decimal import Decimal
@@ -161,8 +160,9 @@ def format_phone(value):
         formatted = phone
 
     # إضافة وسم direction لضبط اتجاه النص من اليسار إلى اليمين وجعله آمن
-    return mark_safe(
-        f'<span dir="ltr" style="display:inline-block; text-align:left;">{formatted}</span>'
+    return format_html(
+        '<span dir="ltr" style="display:inline-block; text-align:left;">{}</span>',
+        formatted,
     )
 
 
@@ -994,9 +994,9 @@ def format_code_badge(code):
     Usage: {{ code|format_code_badge }}
     """
     if not code:
-        return mark_safe('<span class="text-muted">-</span>')
-    
-    return mark_safe(f'<code class="bg-light px-2 py-1 rounded">{code}</code>')
+        return format_html('<span class="text-muted">{}</span>', '-')
+
+    return format_html('<code class="bg-light px-2 py-1 rounded">{}</code>', code)
 
 
 # تم حذف فلتر smart_float من هنا - استخدم الفلتر الموحد من utils_extras

@@ -85,10 +85,11 @@ class MockAuthorityService:
 class MockAuthorityViolationError(Exception):
     pass
 
-# Mock the Django imports
-sys.modules['django.utils'] = type(sys)('django.utils')
-sys.modules['django.utils'].timezone = type(sys)('django.utils.timezone')
-sys.modules['django.utils'].timezone.now = datetime.now
+# Mock the Django imports only when running standalone without Django loaded
+if __name__ == "__main__" and 'django.utils' not in sys.modules:
+    sys.modules['django.utils'] = type(sys)('django.utils')
+    sys.modules['django.utils'].timezone = type(sys)('django.utils.timezone')
+    sys.modules['django.utils'].timezone.now = datetime.now
 
 # Define the AccessControlTester class
 class AccessControlTester:

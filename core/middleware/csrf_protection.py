@@ -78,14 +78,14 @@ class EnhancedCSRFMiddleware(CsrfViewMiddleware):
         )
         
         # حفظ تفاصيل الهجوم في cache للتحليل
-        cache_key = f"csrf_attack_{hashlib.md5(client_ip.encode()).hexdigest()}_{int(time.time())}"
+        cache_key = f"csrf_attack_{hashlib.md5(client_ip.encode(), usedforsecurity=False).hexdigest()}_{int(time.time())}"
         cache.set(cache_key, attack_info, self.attack_cache_timeout)
     
     def _is_ip_blocked(self, client_ip):
         """
         التحقق من حظر IP بسبب محاولات CSRF متكررة
         """
-        cache_key = f"csrf_attacks_{hashlib.md5(client_ip.encode()).hexdigest()}"
+        cache_key = f"csrf_attacks_{hashlib.md5(client_ip.encode(), usedforsecurity=False).hexdigest()}"
         attack_count = cache.get(cache_key, 0)
         return attack_count >= self.max_attacks_per_ip
     
@@ -93,7 +93,7 @@ class EnhancedCSRFMiddleware(CsrfViewMiddleware):
         """
         زيادة عداد محاولات الهجوم لـ IP معين
         """
-        cache_key = f"csrf_attacks_{hashlib.md5(client_ip.encode()).hexdigest()}"
+        cache_key = f"csrf_attacks_{hashlib.md5(client_ip.encode(), usedforsecurity=False).hexdigest()}"
         current_count = cache.get(cache_key, 0)
         cache.set(cache_key, current_count + 1, self.attack_cache_timeout)
         
@@ -145,26 +145,27 @@ class EnhancedCSRFMiddleware(CsrfViewMiddleware):
         """
         الحصول على IP الحقيقي للعميل مع دعم proxy headers
         """
-        # ترتيب الأولوية للـ headers
-        ip_headers = [
-            'HTTP_CF_CONNECTING_IP',  # Cloudflare
-            'HTTP_X_FORWARDED_FOR',   # Standard proxy
-            'HTTP_X_REAL_IP',         # Nginx
-            'HTTP_X_FORWARDED',       # Alternative
-            'HTTP_FORWARDED_FOR',     # Alternative
-            'HTTP_FORWARDED',         # RFC 7239
-            'REMOTE_ADDR'             # Direct connection
-        ]
-        
-        for header in ip_headers:
-            ip = request.META.get(header)
-            if ip:
-                # أخذ أول IP في حالة وجود قائمة
-                ip = ip.split(',')[0].strip()
-                if self._is_valid_ip(ip):
-                    return ip
-        
-        return '0.0.0.0'  # fallback
+        remote_addr = request.META.get('REMOTE_ADDR')
+        trusted_proxies = set(getattr(settings, 'TRUSTED_PROXIES', []) or [])
+        if remote_addr and remote_addr in trusted_proxies:
+            ip_headers = [
+                'HTTP_CF_CONNECTING_IP',  # Cloudflare
+                'HTTP_X_FORWARDED_FOR',   # Standard proxy
+                'HTTP_X_REAL_IP',         # Nginx
+                'HTTP_X_FORWARDED',       # Alternative
+                'HTTP_FORWARDED_FOR',     # Alternative
+                'HTTP_FORWARDED',         # RFC 7239
+            ]
+            for header in ip_headers:
+                ip = request.META.get(header)
+                if ip:
+                    ip = ip.split(',')[0].strip()
+                    if self._is_valid_ip(ip):
+                        return ip
+
+        if remote_addr and self._is_valid_ip(remote_addr):
+            return remote_addr
+        return 'unknown'  # fallback
     
     def _is_valid_ip(self, ip):
         """
@@ -261,7 +262,7 @@ class CSRFTokenValidationMiddleware(MiddlewareMixin):
         client_ip = self._get_client_ip(request)
         
         # تجنب spam الـ logs بنفس الـ IP
-        cache_key = f"csrf_warning_{hashlib.md5(client_ip.encode()).hexdigest()}"
+        cache_key = f"csrf_warning_{hashlib.md5(client_ip.encode(), usedforsecurity=False).hexdigest()}"
         if cache.get(cache_key):
             return
         
@@ -297,12 +298,13 @@ class CSRFTokenValidationMiddleware(MiddlewareMixin):
         """
         الحصول على IP الحقيقي للعميل
         """
-        x_forwarded_for = request.META.get('HTTP_X_FORWARDED_FOR')
-        if x_forwarded_for:
-            ip = x_forwarded_for.split(',')[0].strip()
-        else:
-            ip = request.META.get('REMOTE_ADDR', '0.0.0.0')
-        return ip
+        remote_addr = request.META.get('REMOTE_ADDR')
+        trusted_proxies = set(getattr(settings, 'TRUSTED_PROXIES', []) or [])
+        if remote_addr and remote_addr in trusted_proxies:
+            x_forwarded_for = request.META.get('HTTP_X_FORWARDED_FOR')
+            if x_forwarded_for:
+                return x_forwarded_for.split(',')[0].strip()
+        return remote_addr or 'unknown'
 
 
 class CSRFSecurityHeadersMiddleware(MiddlewareMixin):

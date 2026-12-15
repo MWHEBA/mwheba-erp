@@ -4,7 +4,7 @@
 """
 
 from django import template
-from django.utils.safestring import mark_safe
+from django.utils.html import format_html
 from django.conf import settings
 
 register = template.Library()
@@ -36,7 +36,7 @@ def script_nonce(context):
         
     request = context.get('request')
     if request and hasattr(request, 'csp_nonce'):
-        return mark_safe(f'nonce="{request.csp_nonce}"')
+        return format_html('nonce="{}"', request.csp_nonce)
     return ''
 
 
@@ -51,7 +51,7 @@ def style_nonce(context):
         
     request = context.get('request')
     if request and hasattr(request, 'csp_nonce'):
-        return mark_safe(f'nonce="{request.csp_nonce}"')
+        return format_html('nonce="{}"', request.csp_nonce)
     return ''
 
 

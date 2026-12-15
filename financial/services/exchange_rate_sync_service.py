@@ -3,9 +3,8 @@ ExchangeRateSyncService - خدمة المزامنة التلقائية لأسع�
 سحب وتحديث الأسعار الرسمية الحية لجميع العملات النشطة في الدليل.
 """
 
-import json
 import logging
-import urllib.request
+import requests
 from decimal import Decimal
 from typing import Dict, Any
 from django.utils import timezone
@@ -38,10 +37,10 @@ class ExchangeRateSyncService:
         rates_dict = {}
         try:
             url = "https://open.er-api.com/v6/latest/USD"
-            req = urllib.request.Request(url, headers={'User-Agent': 'MWHEBA-ERP/1.0'})
-            with urllib.request.urlopen(req, timeout=6) as response:
-                data = json.loads(response.read().decode())
-                rates_dict = data.get('rates', {})
+            response = requests.get(url, headers={'User-Agent': 'MWHEBA-ERP/1.0'}, timeout=6)
+            response.raise_for_status()
+            data = response.json()
+            rates_dict = data.get('rates', {})
         except Exception as e:
             logger.warning(f"Unable to reach live exchange rate API: {e}")
 

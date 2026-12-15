@@ -396,7 +396,7 @@ class FinancialIntegrationSecurityService:
                      if k not in ['created_at', 'updated_at', 'id']}
         
         data_string = json.dumps(clean_data, sort_keys=True, default=str)
-        return hashlib.md5(data_string.encode()).hexdigest()
+        return hashlib.md5(data_string.encode(), usedforsecurity=False).hexdigest()
     
     @classmethod
     def get_integration_health_status(cls) -> Dict[str, Any]:

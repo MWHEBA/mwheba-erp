@@ -39,7 +39,7 @@ class GRNValidationService:
             "lines": lines_normalized
         }
         raw_str = json.dumps(payload, sort_keys=True)
-        md5_hash = hashlib.md5(raw_str.encode("utf-8")).hexdigest()
+        md5_hash = hashlib.md5(raw_str.encode("utf-8"), usedforsecurity=False).hexdigest()
         return f"POST_GRN_{po_id or 0}_{warehouse_id}_{md5_hash}"
 
     @classmethod

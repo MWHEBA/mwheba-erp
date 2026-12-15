@@ -106,16 +106,18 @@ def print_warning(text):
 
 
 def run_command(command, check=True, show_output=False, timeout=None):
-    """تشغيل أمر في الـ shell"""
+    """تشغيل أمر بدون shell"""
+    import shlex
     try:
+        args = command if isinstance(command, (list, tuple)) else shlex.split(command, posix=(os.name != 'nt'))
         if show_output:
             result = subprocess.run(
-                command, shell=True, check=check, text=True, timeout=timeout
+                args, shell=False, check=check, text=True, timeout=timeout
             )
             return result.returncode == 0
         else:
             result = subprocess.run(
-                command, shell=True, check=False, capture_output=True, text=True, timeout=timeout
+                args, shell=False, check=False, capture_output=True, text=True, timeout=timeout
             )
             if result.returncode != 0:
                 # استخراج آخر سطر من الخطأ فقط (الرسالة الفعلية)
@@ -348,7 +350,7 @@ def get_file_hash(file_path):
     """حساب hash للملف"""
     try:
         with open(file_path, 'rb') as f:
-            return hashlib.md5(f.read()).hexdigest()
+            return hashlib.md5(f.read(), usedforsecurity=False).hexdigest()
     except:
         return None
 
@@ -438,7 +440,7 @@ Set colProcesses = objWMIService.ExecQuery("Select * from Win32_Process Where Na
 If colProcesses.Count = 0 Then
     WshShell.Run "{args}", 0, False
 End If
-'''
+'''  # nosec B608 - WMI VBScript query, not SQL
         vbs_file.write_text(vbs_content, encoding='utf-8')
     except Exception:
         pass

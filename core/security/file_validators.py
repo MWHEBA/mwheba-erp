@@ -245,7 +245,7 @@ def generate_secure_filename(original_filename):
     safe_name = safe_name.replace(' ', '_')
     
     # إضافة hash للتفرد
-    hash_suffix = hashlib.md5(original_filename.encode()).hexdigest()[:8]
+    hash_suffix = hashlib.md5(original_filename.encode(), usedforsecurity=False).hexdigest()[:8]
     
     return f"{safe_name}_{hash_suffix}{ext.lower()}"
 

@@ -122,7 +122,7 @@ class DeploymentManager:
                         patterns.append(line)
         
         # إضافة patterns أساسية فقط
-        patterns.extend(['__pycache__', '*.pyc', '.deploy_hashes.json', '*.log', 'deploy_logs', 'scratch', 'scratch/*', 'competitors_analysis', 'competitors_analysis/*', 'competitor_analysis', 'competitor_analysis/*'])
+        patterns.extend(['__pycache__', '*.pyc', '.deploy_hashes.json', '*.log', 'deploy_logs', 'scratch', 'scratch/*', 'scripts', 'scripts/*', 'competitors_analysis', 'competitors_analysis/*', 'competitor_analysis', 'competitor_analysis/*'])
         return patterns
 
     def is_ignored(self, file_path):
@@ -151,6 +151,10 @@ class DeploymentManager:
 
         # تجاهل مجلد scratch وكل محتوياته
         if relative_path.startswith('scratch/') or relative_path == 'scratch' or '/scratch/' in f"/{relative_path}/":
+            return True
+
+        # تجاهل مجلد scripts وكل محتوياته (سكريبتات تطوير وفحص محلية لا ترفع للإنتاج)
+        if relative_path.startswith('scripts/') or relative_path == 'scripts' or '/scripts/' in f"/{relative_path}/":
             return True
 
         # تجاهل مجلد دراسة المنافسين بالكامل
@@ -192,7 +196,7 @@ class DeploymentManager:
         """حساب hash للملف"""
         try:
             with open(file_path, 'rb') as f:
-                return hashlib.md5(f.read()).hexdigest()
+                return hashlib.md5(f.read(), usedforsecurity=False).hexdigest()
         except:
             return None
 
@@ -214,7 +218,15 @@ class DeploymentManager:
     def _create_ssh_connection(self):
         """إنشاء اتصال SSH مع دعم Key + Passphrase أو Password"""
         ssh = paramiko.SSHClient()
-        ssh.set_missing_host_key_policy(paramiko.AutoAddPolicy())
+        ssh.load_system_host_keys()
+        project_known_hosts = Path(__file__).resolve().parent / ".ssh_known_hosts"
+        if project_known_hosts.exists():
+            ssh.load_host_keys(str(project_known_hosts))
+
+        if os.environ.get("TRUST_NEW_SSH_HOST") == "1" or "--trust-new-host" in sys.argv:
+            ssh.set_missing_host_key_policy(paramiko.AutoAddPolicy())  # nosec B507 - explicit opt-in for initial host onboarding
+        else:
+            ssh.set_missing_host_key_policy(paramiko.RejectPolicy())
         
         # تحضير معاملات الاتصال
         connect_params = {

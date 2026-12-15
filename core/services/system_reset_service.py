@@ -433,7 +433,7 @@ class SystemResetService:
                     with connection.cursor() as cursor:
                         if db_engine == 'sqlite':
                             cursor.execute(
-                                f"DELETE FROM sqlite_sequence WHERE name IN ({','.join(['%s']*len(tables_to_reset))})",
+                                f"DELETE FROM sqlite_sequence WHERE name IN ({','.join(['%s']*len(tables_to_reset))})",  # nosec B608 - parameterized %s placeholders over constant allowlist
                                 tables_to_reset
                             )
                         elif db_engine == 'mysql':

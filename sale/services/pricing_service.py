@@ -94,7 +94,7 @@ class PricingService:
 
         # حساب الـ version_hash
         hash_seed = f"{customer_id}_{price_list_id}_{len(pl_items_map)}_{len(rules_list)}_{as_of_date}"
-        version_hash = hashlib.md5(hash_seed.encode("utf-8")).hexdigest()[:12]
+        version_hash = hashlib.md5(hash_seed.encode("utf-8"), usedforsecurity=False).hexdigest()[:12]
 
         return {
             "price_list_id": price_list_id,

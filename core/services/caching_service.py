@@ -84,7 +84,7 @@ class CachingService:
             
             # Hash if key is too long (Redis has 512MB key limit, but we keep it reasonable)
             if len(base_key) > 200:
-                hash_obj = hashlib.md5(base_key.encode('utf-8'))
+                hash_obj = hashlib.md5(base_key.encode('utf-8'), usedforsecurity=False)
                 return f"{prefix}_{hash_obj.hexdigest()}"
             
             return base_key.replace(' ', '_').replace(':', '_')
@@ -93,7 +93,7 @@ class CachingService:
             logger.error(f"Error generating cache key: {str(e)}")
             # Fallback to simple hash-based key
             fallback_data = f"{prefix}_{args}_{kwargs}"
-            hash_obj = hashlib.md5(fallback_data.encode('utf-8'))
+            hash_obj = hashlib.md5(fallback_data.encode('utf-8'), usedforsecurity=False)
             return f"{prefix}_{hash_obj.hexdigest()}"
     
     def get(self, key: str, default: Any = None) -> Any:

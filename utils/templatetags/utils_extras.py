@@ -1,5 +1,6 @@
 from django import template
 from django.template.defaultfilters import floatformat
+from django.utils.html import format_html
 from django.utils.safestring import mark_safe
 from django.utils import timezone
 import datetime
@@ -203,8 +204,8 @@ def status_badge(status):
     
     css_class = status_classes.get(status, 'bg-secondary badge-secondary')
     text = status_text.get(status, status)
-    
-    return mark_safe(f'<span class="badge {css_class}">{text}</span>')
+
+    return format_html('<span class="badge {}">{}</span>', css_class, text)
 
 
 @register.filter
@@ -687,11 +688,82 @@ def product_badge(product):
     is_bundle = getattr(product, 'is_bundle', False)
     
     if is_service:
-        return mark_safe('<span class="badge bg-success"><i class="fas fa-concierge-bell me-1"></i>خدمة</span>')
+        return format_html('<span class="badge {}"><i class="fas {} me-1"></i>{}</span>', 'bg-success', 'fa-concierge-bell', 'خدمة')
     elif is_bundle:
-        return mark_safe('<span class="badge bg-info"><i class="fas fa-boxes me-1"></i>منتج مجمع</span>')
+        return format_html('<span class="badge {}"><i class="fas {} me-1"></i>{}</span>', 'bg-info', 'fa-boxes', 'منتج مجمع')
     else:
-        return mark_safe('<span class="badge bg-secondary"><i class="fas fa-box me-1"></i>منتج</span>')
+        return format_html('<span class="badge {}"><i class="fas {} me-1"></i>{}</span>', 'bg-secondary', 'fa-box', 'منتج')
+
+
+def _sanitize_print_html(raw_html: str) -> str:
+    """تنظيف HTML الملاحظات بقائمة بيضاء صارمة لمنع Stored XSS"""
+    from html.parser import HTMLParser
+    from html import escape
+
+    allowed_tags = {
+        'p', 'div', 'br', 'ul', 'ol', 'li', 'span', 'strong', 'em',
+        'b', 'i', 'u', 'table', 'thead', 'tbody', 'tr', 'td', 'th', 'hr',
+    }
+    void_tags = {'br', 'hr'}
+    blocked_content_tags = {'script', 'style', 'iframe', 'object', 'embed'}
+    allowed_attrs = {'class', 'dir', 'colspan', 'rowspan'}
+
+    class _PrintHTMLSanitizer(HTMLParser):
+        def __init__(self):
+            super().__init__(convert_charrefs=False)
+            self.parts = []
+            self.skip_depth = 0
+
+        def handle_starttag(self, tag, attrs):
+            tag = tag.lower()
+            if tag in blocked_content_tags:
+                self.skip_depth += 1
+                return
+            if self.skip_depth or tag not in allowed_tags:
+                return
+            clean_attrs = []
+            for k, v in attrs:
+                k_low = k.lower()
+                if k_low.startswith('on') or k_low not in allowed_attrs:
+                    continue
+                val = v or ''
+                if any(proto in val.lower() for proto in ('javascript:', 'vbscript:', 'data:')):
+                    continue
+                clean_attrs.append(f' {k_low}="{escape(val, quote=True)}"')
+            self.parts.append(f'<{tag}{"".join(clean_attrs)}>')
+
+        def handle_startendtag(self, tag, attrs):
+            tag = tag.lower()
+            if tag in blocked_content_tags or self.skip_depth or tag not in allowed_tags:
+                return
+            self.handle_starttag(tag, attrs)
+
+        def handle_endtag(self, tag):
+            tag = tag.lower()
+            if tag in blocked_content_tags:
+                if self.skip_depth > 0:
+                    self.skip_depth -= 1
+                return
+            if self.skip_depth or tag not in allowed_tags or tag in void_tags:
+                return
+            self.parts.append(f'</{tag}>')
+
+        def handle_data(self, data):
+            if not self.skip_depth:
+                self.parts.append(escape(data, quote=False))
+
+        def handle_entityref(self, name):
+            if not self.skip_depth:
+                self.parts.append(f'&{name};')
+
+        def handle_charref(self, name):
+            if not self.skip_depth:
+                self.parts.append(f'&#{name};')
+
+    parser = _PrintHTMLSanitizer()
+    parser.feed(raw_html)
+    parser.close()
+    return ''.join(parser.parts)
 
 
 @register.filter
@@ -709,8 +781,9 @@ def clean_print_notes(value):
     if not text:
         return ""
 
-    has_html = bool(re.search(r"<(p|div|br|ul|ol|li|span|strong|em|b|i|table)\b[^>]*>", text, re.IGNORECASE))
+    has_html = bool(re.search(r"<(p|div|br|ul|ol|li|span|strong|em|b|i|table|script|iframe)\b[^>]*>", text, re.IGNORECASE))
     if has_html:
+        text = _sanitize_print_html(text)
         # إزالة فواصل الأسطر البرمجية بين تاجات HTML حتى لا تترجم إلى فراغات مع pre-line
         text = re.sub(r">\s*\n+\s*<", "><", text)
         # إزالة الفقرات أو الفواصل الفارغة في البداية والنهاية
@@ -718,7 +791,7 @@ def clean_print_notes(value):
         empty_block_end = r"(?:\s*<(?:p|div)[^>]*>(?:\s|&nbsp;|<br\s*/?>)*</(?:p|div)>\s*|\s*<br\s*/?>\s*)+$"
         text = re.sub(empty_block_pattern, "", text, flags=re.IGNORECASE)
         text = re.sub(empty_block_end, "", text, flags=re.IGNORECASE)
-        return mark_safe(text.strip())
+        return mark_safe(text.strip())  # nosec B308 B703 - HTML sanitized via _sanitize_print_html allowlist
 
     # تنظيف النص العادي من الأسطر الفاضية المتكررة
     lines = [line.rstrip() for line in text.split("\n")]

@@ -25,17 +25,29 @@ def csp_report_handler(request):
     Note: @csrf_exempt is required here as browsers send CSP reports without CSRF tokens
     """
     try:
+        if len(request.body) > 8192:
+            return HttpResponse(status=413)
+
+        client_ip = get_client_ip(request)
+        rate_key = f"csp_report_rate_{client_ip}"
+        req_count = cache.get(rate_key, 0)
+        if req_count >= 60:
+            return HttpResponse(status=429)
+        cache.set(rate_key, req_count + 1, 60)
+
         # قراءة تقرير CSP
         report_data = json.loads(request.body.decode('utf-8'))
         csp_report = report_data.get('csp-report', {})
-        
-        # استخراج معلومات مهمة
-        violated_directive = csp_report.get('violated-directive', '')
-        blocked_uri = csp_report.get('blocked-uri', '')
-        document_uri = csp_report.get('document-uri', '')
-        source_file = csp_report.get('source-file', '')
-        line_number = csp_report.get('line-number', '')
-        
+        if not isinstance(csp_report, dict):
+            return HttpResponse(status=400)
+
+        # استخراج معلومات مهمة مع تقليص الأطوال لمنع تضخم السجلات
+        violated_directive = str(csp_report.get('violated-directive', ''))[:250]
+        blocked_uri = str(csp_report.get('blocked-uri', ''))[:250]
+        document_uri = str(csp_report.get('document-uri', ''))[:250]
+        source_file = str(csp_report.get('source-file', ''))[:250]
+        line_number = str(csp_report.get('line-number', ''))[:20]
+
         # تسجيل انتهاك CSP
         logger.warning(
             f"🚨 CSP Violation: {violated_directive}",
@@ -46,13 +58,13 @@ def csp_report_handler(request):
                 'document_uri': document_uri,
                 'source_file': source_file,
                 'line_number': line_number,
-                'user_agent': request.META.get('HTTP_USER_AGENT', ''),
-                'ip_address': get_client_ip(request),
+                'user_agent': request.META.get('HTTP_USER_AGENT', '')[:250],
+                'ip_address': client_ip,
                 'timestamp': datetime.now().isoformat(),
             }
         )
-        
-        # حفظ في cache للتحليل
+
+        # حفظ في cache للتحليل بحد أقصى 500 سجل
         cache_key = f"csp_violation_{datetime.now().strftime('%Y%m%d_%H')}"
         violations = cache.get(cache_key, [])
         violations.append({
@@ -60,26 +72,28 @@ def csp_report_handler(request):
             'blocked_uri': blocked_uri,
             'document_uri': document_uri,
             'timestamp': datetime.now().isoformat(),
-            'ip': get_client_ip(request),
+            'ip': client_ip,
         })
-        cache.set(cache_key, violations, 3600)  # حفظ لساعة واحدة
-        
+        cache.set(cache_key, violations[-500:], 3600)  # حفظ لساعة واحدة
+
         return HttpResponse(status=204)  # No Content
-        
+
     except Exception as e:
         logger.error(f"خطأ في معالجة تقرير CSP: {str(e)}")
         return HttpResponse(status=400)
 
 
-@method_decorator([login_required, csrf_exempt], name='dispatch')
+@method_decorator(login_required, name='dispatch')
 class SecurityLogView(View):
     """
     ✅ API لتسجيل الأحداث الأمنية من JavaScript
     """
-    
+
     def post(self, request):
         """تسجيل حدث أمني"""
         try:
+            if len(request.body) > 4096:
+                return JsonResponse({'error': 'Payload too large'}, status=413)
             data = json.loads(request.body.decode('utf-8'))
             
             event_type = data.get('event', 'UNKNOWN')
@@ -204,38 +218,38 @@ def get_client_ip(request):
     return ip
 
 
-@csrf_exempt
+@login_required
 @require_http_methods(["POST"])
 def security_incident_report(request):
     """
-    ✅ تقرير حوادث أمنية من العملاء
+    ✅ تقرير حوادث أمنية من العملاء (محمي بالمصادقة وCSRF وحد الحجم)
     """
     try:
+        if len(request.body) > 4096:
+            return JsonResponse({'error': 'Payload too large'}, status=413)
+
         data = json.loads(request.body.decode('utf-8'))
-        
-        incident_type = data.get('type', 'UNKNOWN')
-        description = data.get('description', '')
-        severity = data.get('severity', 'medium')
-        
-        # تسجيل الحادث
-        logger.critical(
+
+        incident_type = str(data.get('type', 'UNKNOWN'))[:100]
+        description = str(data.get('description', ''))[:500]
+        raw_severity = str(data.get('severity', 'medium')).lower()
+        severity = raw_severity if raw_severity in {'low', 'medium', 'high', 'critical'} else 'medium'
+
+        # تسجيل الحادث بمستوى warning لمنع تزوير تنبيهات حرجة
+        logger.warning(
             f"🚨 Security Incident Reported: {incident_type}",
             extra={
                 'event_type': 'SECURITY_INCIDENT',
                 'incident_type': incident_type,
                 'description': description,
                 'severity': severity,
+                'user_id': request.user.id,
                 'ip_address': get_client_ip(request),
-                'user_agent': request.META.get('HTTP_USER_AGENT', ''),
+                'user_agent': request.META.get('HTTP_USER_AGENT', '')[:250],
                 'timestamp': datetime.now().isoformat(),
             }
         )
-        
-        # إشعار فوري للمديرين (يمكن إضافة email/SMS)
-        if severity == 'critical':
-            # TODO: إرسال إشعار فوري
-            pass
-        
+
         return JsonResponse({'status': 'incident_logged', 'id': datetime.now().timestamp()})
         
     except Exception as e:

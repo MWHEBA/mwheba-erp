@@ -790,7 +790,7 @@ class ChartOfAccounts(models.Model):
         
         # إنشاء مفتاح التخزين المؤقت
         cache_key_data = f"{self.id}_{date_from}_{date_to}_{self.updated_at}"
-        cache_key = f"balance_optimized_{hashlib.md5(cache_key_data.encode()).hexdigest()}"
+        cache_key = f"balance_optimized_{hashlib.md5(cache_key_data.encode(), usedforsecurity=False).hexdigest()}"
         
         # محاولة الحصول على الرصيد من التخزين المؤقت
         if use_cache:

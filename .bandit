@@ -1,0 +1,2 @@
+[bandit]
+exclude = ./.venv,./venv,./staticfiles,./static,./media,./backups,./docs,./logs,./.pytest_cache,./scratch,./tests

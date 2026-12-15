@@ -71,13 +71,13 @@ SECRET_KEY = env("SECRET_KEY")
 DEBUG = env.bool("DEBUG", default=False)
 
 # Testing environment detection
-TESTING = 'test' in sys.argv or env.bool("TESTING", default=False)
+TESTING = 'test' in sys.argv or 'pytest' in sys.modules or env.bool("TESTING", default=False)
 
 # قراءة ALLOWED_HOSTS من .env
 ALLOWED_HOSTS = env.list("ALLOWED_HOSTS", default=["localhost", "127.0.0.1", "testserver"])
 
-# إضافة testserver للاختبارات
-if 'testserver' not in ALLOWED_HOSTS:
+# إضافة testserver للاختبارات والتطوير فقط
+if (DEBUG or TESTING) and 'testserver' not in ALLOWED_HOSTS:
     ALLOWED_HOSTS.append('testserver')
 
 # Site URL Configuration
@@ -89,8 +89,11 @@ CSRF_TRUSTED_ORIGINS = env.list("CSRF_TRUSTED_ORIGINS", default=[])
 if not CSRF_TRUSTED_ORIGINS:
     for host in ALLOWED_HOSTS:
         if host not in ["localhost", "127.0.0.1", "*", "testserver"]:
-            CSRF_TRUSTED_ORIGINS.extend([f"https://{host}", f"http://{host}"])
-        elif host in ["localhost", "127.0.0.1"]:
+            if DEBUG:
+                CSRF_TRUSTED_ORIGINS.extend([f"https://{host}", f"http://{host}"])
+            else:
+                CSRF_TRUSTED_ORIGINS.append(f"https://{host}")
+        elif (DEBUG or TESTING) and host in ["localhost", "127.0.0.1"]:
             CSRF_TRUSTED_ORIGINS.extend([
                 f"http://{host}:8000",
                 f"http://{host}:8001",
@@ -99,10 +102,11 @@ if not CSRF_TRUSTED_ORIGINS:
                 f"http://{host}",
                 f"https://{host}",
             ])
-# Always ensure standard local development origins are trusted
-for local_origin in ["http://localhost:8000", "http://127.0.0.1:8000", "http://localhost", "http://127.0.0.1"]:
-    if local_origin not in CSRF_TRUSTED_ORIGINS:
-        CSRF_TRUSTED_ORIGINS.append(local_origin)
+# Always ensure standard local development origins are trusted in dev/test only
+if DEBUG or TESTING:
+    for local_origin in ["http://localhost:8000", "http://127.0.0.1:8000", "http://localhost", "http://127.0.0.1"]:
+        if local_origin not in CSRF_TRUSTED_ORIGINS:
+            CSRF_TRUSTED_ORIGINS.append(local_origin)
 
 # Application definition
 
@@ -128,7 +132,7 @@ INSTALLED_APPS = [
     'import_export',
     'rest_framework',
     'rest_framework_simplejwt.token_blacklist',
-    'simple_history',  # ❌ DISABLED - no HistoricalRecords in any model
+    # 'simple_history',  # ❌ DISABLED - removed from requirements.txt, zero references
     'bootstrap_datepicker_plus',
     'compressor',
     'smart_selects',

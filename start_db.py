@@ -94,13 +94,15 @@ def free_port_conflict(port=3306):
     """تحرير المنفذ 3306 في حال كان محجوزاً من قبل عملية أخرى (مثل XAMPP أو نسخة قديمة)"""
     try:
         # البحث عن PID العملية التي تحجز البورت
-        cmd = f"netstat -ano | findstr :{port}"
-        res = subprocess.run(cmd, shell=True, capture_output=True, text=True, timeout=5)
+        res = subprocess.run(["netstat", "-ano"], capture_output=True, text=True, timeout=5)
         if not res.stdout:
             return True
 
         pids = set()
+        port_token = f":{port}"
         for line in res.stdout.strip().splitlines():
+            if port_token not in line:
+                continue
             parts = line.split()
             if len(parts) >= 5 and "LISTENING" in parts:
                 pids.add(parts[-1])
@@ -120,7 +122,7 @@ def free_port_conflict(port=3306):
         # إنهاء أي عملية ما زالت تحجز البورت
         for pid in pids:
             try:
-                subprocess.run(f"taskkill /F /PID {pid}", shell=True, capture_output=True, timeout=5)
+                subprocess.run(["taskkill", "/F", "/PID", str(pid)], capture_output=True, timeout=5)
             except Exception:
                 pass
 

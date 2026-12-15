@@ -239,7 +239,8 @@ CORS_ALLOW_CREDENTIALS=True
 # ============================================================
 # Email Configuration
 # ============================================================
-EMAIL_BACKEND=utils.email_backend.SSLEmailBackend
+# للسيرفرات القديمة بشهادة self-signed فقط: EMAIL_BACKEND=utils.email_backend.SSLEmailBackend و EMAIL_ALLOW_INSECURE_SSL=True
+EMAIL_BACKEND=django.core.mail.backends.smtp.EmailBackend
 EMAIL_HOST={d['email_host']}
 EMAIL_PORT=587
 EMAIL_USE_SSL=False

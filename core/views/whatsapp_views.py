@@ -779,9 +779,9 @@ def whatsapp_webhook_view(request):
     # 2. فحص توقيع HMAC-SHA256
     sig_header = request.headers.get("X-Hub-Signature-256", "")
     config = WhatsAppService.get_config()
-    if config.get("app_secret") and sig_header:
-        if not WhatsAppService.verify_webhook_signature(payload_bytes, sig_header):
-            logger.error("❌ توقيع Webhook غير صالح (Invalid HMAC Signature)")
+    if config.get("app_secret"):
+        if not sig_header or not WhatsAppService.verify_webhook_signature(payload_bytes, sig_header):
+            logger.error("❌ توقيع Webhook مفقود أو غير صالح (Missing/Invalid HMAC Signature)")
             return HttpResponseForbidden("Invalid signature")
 
     try:
@@ -2084,7 +2084,31 @@ def whatsapp_data_deletion_callback_api(request):
     import hmac
 
     signed_request = request.POST.get('signed_request', '')
-    confirmation_code = f"DEL_{timezone.now().strftime('%Y%m%d%H%M%S')}_{abs(hash(signed_request or 'del')) % 100000}"
+    app_secret = (
+        WhatsAppService.get_config().get("app_secret")
+        or getattr(settings, "WHATSAPP_APP_SECRET", "")
+    )
+    if not app_secret or "." not in signed_request:
+        return JsonResponse({'error': 'Invalid signed_request'}, status=403)
+
+    encoded_sig, payload = signed_request.split('.', 1)
+    try:
+        padded_sig = encoded_sig + '=' * (-len(encoded_sig) % 4)
+        sig = base64.urlsafe_b64decode(padded_sig.encode('utf-8'))
+    except Exception:
+        return JsonResponse({'error': 'Invalid signed_request'}, status=403)
+
+    expected_sig = hmac.new(
+        app_secret.encode('utf-8'),
+        payload.encode('utf-8'),
+        hashlib.sha256,
+    ).digest()
+    if not hmac.compare_digest(sig, expected_sig):
+        logger.warning("❌ رفض طلب حذف بيانات Meta لتوقيع غير صالح")
+        return JsonResponse({'error': 'Invalid signed_request'}, status=403)
+
+    req_hash = hashlib.sha256(signed_request.encode('utf-8')).hexdigest()[:10]
+    confirmation_code = f"DEL_{timezone.now().strftime('%Y%m%d%H%M%S')}_{req_hash}"
 
     status_url = request.build_absolute_uri(
         reverse('core:whatsapp_data_deletion_status', kwargs={'confirmation_code': confirmation_code})

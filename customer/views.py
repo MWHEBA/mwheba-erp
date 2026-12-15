@@ -1485,21 +1485,25 @@ def customer_detail(request, pk):
     from core.presenters.currency_exposure_presenter import CurrencyExposurePresenter
 
     customer_dtos = BusinessPartnerExposureService.get_open_balances("customer", [customer.id]).get(customer.id, [])
-    from django.utils.safestring import mark_safe
+    from django.utils.html import format_html, format_html_join
     vms = CurrencyExposurePresenter.build_view_models(customer_dtos)
     if vms:
         vms_sorted = sorted(vms, key=lambda vm: 0 if (getattr(vm, 'currency_symbol', '') == 'ج.م' or getattr(vm, 'currency_code', '') == 'EGP' or getattr(vm, 'currency', '') == 'EGP') else 1)
-        debt_parts = [f'<span class="badge-amount-pill">{vm.formatted_amount} {vm.currency_symbol}</span>' for vm in vms_sorted]
+        debt_html = format_html_join(
+            ' ',
+            '<span class="badge-amount-pill">{} {}</span>',
+            ((vm.formatted_amount, vm.currency_symbol) for vm in vms_sorted),
+        )
         header_badges.append({
             "is_badge": True,
             "icon": "fas fa-hand-holding-usd",
-            "text": mark_safe(f"مطلوب: {' '.join(debt_parts)}"),
+            "text": format_html("مطلوب: {}", debt_html),
             "class": "bg-danger text-white",
             "title": "إجمالي الفواتير المستحقة على العميل حسب العملات",
         })
     elif customer.actual_balance != Decimal("0.00"):
         header_badges.append({
-            "text": mark_safe(f"المديونية: <span class=\"badge-amount-pill\">{smart_float(customer.actual_balance)} {currency_symbol}</span>"),
+            "text": format_html('المديونية: <span class="badge-amount-pill">{} {}</span>', smart_float(customer.actual_balance), currency_symbol),
             "class": "bg-success" if customer.actual_balance <= 0 else "bg-danger",
             "icon": "fas fa-arrow-down" if customer.actual_balance <= 0 else "fas fa-arrow-up",
         })
@@ -1507,7 +1511,7 @@ def customer_detail(request, pk):
     from financial.services.partner_advance_service import PartnerAdvanceService
     prepaid_bals = PartnerAdvanceService.get_all_balances(customer)
 
-    prepaid_parts = []
+    prepaid_items = []
     sorted_prepaid = sorted(
         prepaid_bals.items(),
         key=lambda item: 0 if item[0] == "EGP" else 1
@@ -1516,11 +1520,16 @@ def customer_detail(request, pk):
         bal = item["balance"] if isinstance(item, dict) else item
         sym = item.get("symbol", curr_code) if isinstance(item, dict) else curr_code
         if bal > Decimal("0.00"):
-            prepaid_parts.append(f'<span class="badge-amount-pill">{smart_float(bal)} {sym}</span>')
+            prepaid_items.append((smart_float(bal), sym))
 
-    if prepaid_parts:
+    if prepaid_items:
+        prepaid_html = format_html_join(
+            ' ',
+            '<span class="badge-amount-pill">{} {}</span>',
+            prepaid_items,
+        )
         header_badges.append({
-            "text": mark_safe(f"رصيد مسبق: {' '.join(prepaid_parts)}"),
+            "text": format_html("رصيد مسبق: {}", prepaid_html),
             "class": "bg-success text-white",
             "icon": "fas fa-wallet",
             "title": "إجمالي الأرصدة المسبقة المتاحة حسب العملات",

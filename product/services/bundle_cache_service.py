@@ -322,7 +322,7 @@ class BundleCacheService:
         if args:
             # تحويل المعاملات إلى string وإنشاء hash
             args_str = ':'.join(str(arg) for arg in args)
-            args_hash = hashlib.md5(args_str.encode()).hexdigest()[:8]
+            args_hash = hashlib.md5(args_str.encode(), usedforsecurity=False).hexdigest()[:8]
             return f'{prefix}:{args_hash}'
         else:
             return f'{prefix}:default'

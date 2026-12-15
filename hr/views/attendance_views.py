@@ -1787,8 +1787,7 @@ def fetch_ramadan_dates(request):
     Ramadan is always month 9 in the Hijri calendar.
     Returns JSON with start_date and end_date in YYYY-MM-DD format.
     """
-    import urllib.request
-    import json as json_lib
+    import requests as http_requests
 
     hijri_year = request.GET.get('hijri_year', '').strip()
 
@@ -1804,8 +1803,9 @@ def fetch_ramadan_dates(request):
         start_hijri = f"01-09-{hijri_year}"
         start_url = f"https://api.aladhan.com/v1/hToG/{start_hijri}"
 
-        with urllib.request.urlopen(start_url, timeout=10) as resp:
-            start_data = json_lib.loads(resp.read().decode())
+        start_resp = http_requests.get(start_url, timeout=10)
+        start_resp.raise_for_status()
+        start_data = start_resp.json()
 
         if start_data.get('code') != 200:
             return JsonResponse({'success': False, 'message': 'فشل في جلب تاريخ بداية رمضان من AlAdhan API'})
@@ -1817,8 +1817,9 @@ def fetch_ramadan_dates(request):
         end_hijri = f"01-10-{hijri_year}"
         end_url = f"https://api.aladhan.com/v1/hToG/{end_hijri}"
 
-        with urllib.request.urlopen(end_url, timeout=10) as resp:
-            end_data = json_lib.loads(resp.read().decode())
+        end_resp = http_requests.get(end_url, timeout=10)
+        end_resp.raise_for_status()
+        end_data = end_resp.json()
 
         if end_data.get('code') != 200:
             return JsonResponse({'success': False, 'message': 'فشل في جلب تاريخ نهاية رمضان من AlAdhan API'})

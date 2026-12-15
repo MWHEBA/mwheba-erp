@@ -3,6 +3,7 @@ Template tags and filters for pricing system (compatibility layer)
 هذا الملف للتوافق مع القوالب القديمة التي تستخدم pricing_filters
 """
 from django import template
+from django.utils.html import format_html
 from django.utils.safestring import mark_safe
 from decimal import Decimal, InvalidOperation
 
@@ -79,8 +80,8 @@ def status_badge(status):
     
     css_class = status_classes.get(status, 'bg-secondary')
     text = status_text.get(status, status)
-    
-    return mark_safe(f'<span class="badge {css_class}">{text}</span>')
+
+    return format_html('<span class="badge {}">{}</span>', css_class, text)
 
 
 @register.filter
