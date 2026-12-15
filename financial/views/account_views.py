@@ -9,7 +9,7 @@ from django.urls import reverse
 from django.core.paginator import Paginator
 from django.db.models import Q, Sum, Count, Avg
 from django.db import transaction
-from django.http import JsonResponse
+from django.http import JsonResponse, Http404
 from django.utils import timezone
 from django.utils.translation import gettext as _
 from django.views.decorators.http import require_http_methods, require_POST
@@ -1008,7 +1008,7 @@ def cash_and_bank_accounts_list(request):
 @require_POST
 def assign_custody_account_employee(request):
     """تحديث وإسناد الموظف المسؤول عن صندوق أو بطاقة العهدة مع توثيق السجل التاريخي"""
-    from django.http import JsonResponse
+    from django.http import JsonResponse, Http404
     from financial.models.custody_history import CustodyAssignmentHistory
     from hr.models.employee import Employee
 
@@ -1339,7 +1339,7 @@ def chart_of_accounts_list(request):
 @login_required
 def chart_tree_api(request):
     """API لجلب بيانات الشجرة الهرمية بشكل ديناميكي"""
-    from django.http import JsonResponse
+    from django.http import JsonResponse, Http404
     from decimal import Decimal
 
     try:
@@ -5459,7 +5459,7 @@ def treasury_assignments_list(request):
 
 
 @login_required
-@require_permission('financial.change_chartofaccounts')
+@require_permission('financial.change_usertreasuryaccess')
 @require_http_methods(["POST"])
 def treasury_assignment_toggle_api(request):
     """
@@ -5475,6 +5475,8 @@ def treasury_assignment_toggle_api(request):
         value = bool(data.get('value'))
 
         assignment = get_object_or_404(UserTreasuryAccess, id=assignment_id)
+        if not request.user.is_superuser and assignment.user_id == request.user.id:
+            return JsonResponse({'success': False, 'error': 'لا يمكنك تعديل صلاحياتك الشخصية على الخزينة.'}, status=403)
         
         old_perms = {
             'can_deposit': assignment.can_deposit,
@@ -5528,12 +5530,15 @@ def treasury_assignment_toggle_api(request):
             'can_disburse': assignment.can_disburse,
             'is_default': assignment.is_default
         })
-    except Exception as e:
-        return JsonResponse({'success': False, 'error': str(e)}, status=500)
+    except Http404:
+        return JsonResponse({'success': False, 'error': 'السجل المطلوب غير موجود.'}, status=404)
+    except Exception:
+        logger.exception("Error in treasury_assignment_toggle_api")
+        return JsonResponse({'success': False, 'error': 'حدث خطأ أثناء تحديث صلاحية الخزينة.'}, status=500)
 
 
 @login_required
-@require_permission('financial.add_chartofaccounts')
+@require_permission('financial.add_usertreasuryaccess')
 @require_http_methods(["POST"])
 def treasury_assignment_bulk_save_api(request):
     """
@@ -5563,6 +5568,14 @@ def treasury_assignment_bulk_save_api(request):
 
         if not can_deposit and not can_disburse:
             return JsonResponse({'success': False, 'error': 'يجب تحديد صلاحية واحدة على الأقل (إيداع أو صرف).'}, status=400)
+
+        if not request.user.is_superuser:
+            try:
+                parsed_user_ids = [int(u_id) for u_id in user_ids]
+            except (TypeError, ValueError):
+                return JsonResponse({'success': False, 'error': 'معرفات المستخدمين غير صالحة.'}, status=400)
+            if request.user.id in parsed_user_ids:
+                return JsonResponse({'success': False, 'error': 'لا يمكنك منح أو تعديل صلاحياتك الشخصية على الخزينة.'}, status=403)
 
         treasury = get_object_or_404(ChartOfAccounts, id=treasury_id)
         current_balance = treasury.get_balance() if hasattr(treasury, 'get_balance') else Decimal('0.00')
@@ -5626,12 +5639,15 @@ def treasury_assignment_bulk_save_api(request):
             'success': True,
             'message': f'تمت العملية بنجاح! تم إنشاء {created_count} إسناد وتحديث {updated_count} إسناد.'
         })
-    except Exception as e:
-        return JsonResponse({'success': False, 'error': str(e)}, status=500)
+    except Http404:
+        return JsonResponse({'success': False, 'error': 'السجل المطلوب غير موجود.'}, status=404)
+    except Exception:
+        logger.exception("Error in treasury_assignment_bulk_save_api")
+        return JsonResponse({'success': False, 'error': 'حدث خطأ أثناء حفظ إسناد الخزينة.'}, status=500)
 
 
 @login_required
-@require_permission('financial.delete_chartofaccounts')
+@require_permission('financial.delete_usertreasuryaccess')
 @require_http_methods(["POST"])
 def treasury_assignment_delete_api(request, pk):
     """
@@ -5642,6 +5658,8 @@ def treasury_assignment_delete_api(request, pk):
         from financial.services.treasury_security_service import TreasurySecurityService
 
         assignment = get_object_or_404(UserTreasuryAccess, id=pk)
+        if not request.user.is_superuser and assignment.user_id == request.user.id:
+            return JsonResponse({'success': False, 'error': 'لا يمكنك إلغاء إسنادك الشخصي على الخزينة.'}, status=403)
         user_obj = assignment.user
         treasury = assignment.treasury
         current_balance = treasury.get_balance() if hasattr(treasury, 'get_balance') else Decimal('0.00')
@@ -5664,6 +5682,9 @@ def treasury_assignment_delete_api(request, pk):
         TreasurySecurityService.invalidate_user_cache(user_id)
 
         return JsonResponse({'success': True, 'message': 'تم إلغاء إسناد الخزينة بنجاح.'})
-    except Exception as e:
-        return JsonResponse({'success': False, 'error': str(e)}, status=500)
+    except Http404:
+        return JsonResponse({'success': False, 'error': 'السجل المطلوب غير موجود.'}, status=404)
+    except Exception:
+        logger.exception("Error in treasury_assignment_delete_api")
+        return JsonResponse({'success': False, 'error': 'حدث خطأ أثناء إلغاء إسناد الخزينة.'}, status=500)
 

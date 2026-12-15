@@ -257,7 +257,6 @@ class PayrollSignalControlView(View):
     
     @method_decorator(login_required)
     @method_decorator(user_passes_test(is_superuser))
-    @method_decorator(csrf_exempt)
     def dispatch(self, *args, **kwargs):
         return super().dispatch(*args, **kwargs)
     

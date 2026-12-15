@@ -1,9 +1,13 @@
+import logging
 from decimal import Decimal
 from django.shortcuts import render, redirect, get_object_or_404
 from django.contrib.auth.decorators import login_required
+from django.views.decorators.http import require_POST
 from django.contrib import messages
 from django.utils.translation import gettext as _
 from django.core.paginator import Paginator
+
+logger = logging.getLogger(__name__)
 
 from financial.models.approval import EnterpriseApprovalRequest, EnterpriseApprovalRule
 from financial.services.approval_service import ApprovalService
@@ -41,33 +45,35 @@ def approval_inbox(request):
 
 
 @login_required
+@require_POST
 def approval_approve(request, pk):
     """اعتماد طلب الموافقة عبر النموذج"""
-    if request.method == "POST":
-        comments = request.POST.get("comments", "").strip()
-        try:
-            ApprovalService.approve_request(pk, user=request.user, comments=comments)
-            messages.success(request, _(f"تم اعتماد الطلب #{pk} وتحديث حالة المستند الأصلي بنجاح."))
-        except FinancialCoreError as e:
-            messages.error(request, _(f"فشل الاعتماد: {str(e)}"))
-        except Exception as e:
-            messages.error(request, _(f"حدث خطأ غير متوقع أثناء الاعتماد: {str(e)}"))
+    comments = request.POST.get("comments", "").strip()
+    try:
+        ApprovalService.approve_request(pk, user=request.user, comments=comments)
+        messages.success(request, _(f"تم اعتماد الطلب #{pk} وتحديث حالة المستند الأصلي بنجاح."))
+    except FinancialCoreError as e:
+        messages.error(request, _(f"فشل الاعتماد: {str(e)}"))
+    except Exception:
+        logger.exception("Unexpected error in approval_approve for request #%s", pk)
+        messages.error(request, _("حدث خطأ غير متوقع أثناء الاعتماد."))
 
     return redirect("financial:approval_inbox")
 
 
 @login_required
+@require_POST
 def approval_reject(request, pk):
     """رفض طلب الموافقة عبر النموذج"""
-    if request.method == "POST":
-        comments = request.POST.get("comments", "").strip()
-        try:
-            ApprovalService.reject_request(pk, user=request.user, comments=comments)
-            messages.warning(request, _(f"تم رفض الطلب #{pk} بنجاح."))
-        except FinancialCoreError as e:
-            messages.error(request, _(f"فشل الرفض: {str(e)}"))
-        except Exception as e:
-            messages.error(request, _(f"حدث خطأ غير متوقع أثناء الرفض: {str(e)}"))
+    comments = request.POST.get("comments", "").strip()
+    try:
+        ApprovalService.reject_request(pk, user=request.user, comments=comments)
+        messages.warning(request, _(f"تم رفض الطلب #{pk} بنجاح."))
+    except FinancialCoreError as e:
+        messages.error(request, _(f"فشل الرفض: {str(e)}"))
+    except Exception:
+        logger.exception("Unexpected error in approval_reject for request #%s", pk)
+        messages.error(request, _("حدث خطأ غير متوقع أثناء الرفض."))
 
     return redirect("financial:approval_inbox")
 

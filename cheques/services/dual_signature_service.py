@@ -32,8 +32,11 @@ class DualSignatureService:
         """
         فحص هل يتطلب الشيك توقيعاً ثنائياً معتمداً
         """
-        # إذا تم توثيق التوقيع الثاني مسبقاً في الملاحظات أو البيانات الوصفية
-        is_verified = "[DUAL_SIG_VERIFIED]" in (cheque.notes or "")
+        # التحقق من توثيق التوقيع الثاني في سجل التدقيق غير القابل للتعديل (وليس حقل الملاحظات النصي)
+        is_verified = bool(cheque.pk) and ChequeActionLog.objects.filter(
+            cheque=cheque,
+            idempotency_key__startswith=f"DUAL-SIG-{cheque.id}-",
+        ).exists()
         needs_dual = False
 
         if cheque.amount >= cls.DEFAULT_DUAL_SIG_THRESHOLD:
@@ -65,14 +68,28 @@ class DualSignatureService:
         """
         توثيق التوقيع الثاني للشيك واعتماده رسمياً
         """
-        if not user and not signer_name:
-            raise ValidationError(_("يجب تحديد المفوض بالتوقيع الثاني أو المستخدم المعتمد."))
+        if not user or not getattr(user, "is_authenticated", False):
+            raise ValidationError(_("يجب تسجيل الدخول بمستخدم معتمد لتوثيق التوقيع الثاني."))
+
+        if not (
+            user.is_superuser
+            or getattr(user, "is_admin", False)
+            or user.has_perm("cheques.change_cheque")
+        ):
+            raise ValidationError(_("صلاحية غير كافية لاعتماد التوقيع الثاني للشيك."))
 
         with transaction.atomic():
             locked_cheque = Cheque.objects.select_for_update().get(pk=cheque.pk)
 
+            if locked_cheque.created_by_id and user.id == locked_cheque.created_by_id:
+                raise ValidationError(_("فصل المهام: لا يمكن لمنشئ الشيك اعتماد التوقيع الثاني لنفسه."))
+
             sig_tag = "[DUAL_SIG_VERIFIED]"
-            if sig_tag in (locked_cheque.notes or ""):
+            already_logged = ChequeActionLog.objects.filter(
+                cheque=locked_cheque,
+                idempotency_key__startswith=f"DUAL-SIG-{locked_cheque.id}-",
+            ).exists()
+            if already_logged:
                 raise ValidationError(_("تم اعتماد التوقيع الثاني لهذا الشيك مسبقاً."))
 
             signer_info = signer_name or (user.get_full_name() if hasattr(user, "get_full_name") else str(user))

@@ -33,7 +33,7 @@ class PeriodControlService:
         if not period:
             return False, None
 
-        if period.status in ['closed', 'hard_closed']:
+        if not period.can_post_entries():
             return False, period
 
         return True, period

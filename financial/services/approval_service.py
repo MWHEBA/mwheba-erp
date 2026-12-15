@@ -78,6 +78,21 @@ class ApprovalService:
             return app_req
 
     @classmethod
+    def _validate_step_role(cls, user, pending_step, action_label: str = "اعتماد") -> None:
+        """التحقق من امتلاك المستخدم للدور المطلوب لخطوة الموافقة الحالية."""
+        if pending_step and pending_step.approver_role:
+            has_role = (
+                user.is_superuser
+                or (getattr(user, 'role_id', None) is not None and getattr(user.role, 'name', None) == pending_step.approver_role)
+                or (hasattr(user, 'secondary_roles') and user.secondary_roles.filter(name=pending_step.approver_role, is_active=True).exists())
+                or (hasattr(user, 'groups') and user.groups.filter(name=pending_step.approver_role).exists())
+            )
+            if not has_role:
+                raise FinancialCoreError(
+                    f"صلاحية غير كافية: المستخدم {user.username} لا يحمل الدور المطلوب '{pending_step.approver_role}' لـ{action_label} هذه الخطوة."
+                )
+
+    @classmethod
     def approve_request(cls, request_id: int, user, comments: str = "") -> EnterpriseApprovalRequest:
         """
         اعتماد الطلب مع التحقق من SOD (فصل المهام)
@@ -97,17 +112,7 @@ class ApprovalService:
             # Advance current step
             pending_step = req.steps.filter(status="PENDING").order_by("sequence").first()
             if pending_step:
-                if pending_step.approver_role:
-                    has_role = (
-                        user.is_superuser or 
-                        (getattr(user, 'role_id', None) is not None and getattr(user.role, 'name', None) == pending_step.approver_role) or 
-                        (hasattr(user, 'secondary_roles') and user.secondary_roles.filter(name=pending_step.approver_role, is_active=True).exists()) or 
-                        (hasattr(user, 'groups') and user.groups.filter(name=pending_step.approver_role).exists())
-                    )
-                    if not has_role:
-                        raise FinancialCoreError(
-                            f"صلاحية غير كافية: المستخدم {user.username} لا يحمل الدور المطلوب '{pending_step.approver_role}' لاعتماد هذه الخطوة."
-                        )
+                cls._validate_step_role(user, pending_step, action_label="اعتماد")
 
                 pending_step.status = "APPROVED"
                 pending_step.action_by = user
@@ -182,6 +187,9 @@ class ApprovalService:
 
             if req.status != "PENDING":
                 raise FinancialCoreError(f"Cannot reject request #{req.id} in status {req.status}.")
+
+            pending_step = req.steps.filter(status="PENDING").order_by("sequence").first()
+            cls._validate_step_role(user, pending_step, action_label="رفض")
 
             old_stat = req.status
             req.status = "REJECTED"
