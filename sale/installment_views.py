@@ -78,14 +78,14 @@ def installment_radar(request):
             Q(notes__icontains=q)
         )
 
-    if selected_customer:
-        items_qs = items_qs.filter(plan__sale__customer_id=selected_customer)
+    if selected_customer and str(selected_customer).isdigit():
+        items_qs = items_qs.filter(plan__sale__customer_id=int(selected_customer))
 
-    if selected_cost_center:
-        items_qs = items_qs.filter(plan__sale__cost_center_id=selected_cost_center)
+    if selected_cost_center and str(selected_cost_center).isdigit():
+        items_qs = items_qs.filter(plan__sale__cost_center_id=int(selected_cost_center))
 
-    if selected_collector:
-        items_qs = items_qs.filter(plan__sale__salesman_id=selected_collector)
+    if selected_collector and str(selected_collector).isdigit():
+        items_qs = items_qs.filter(plan__sale__salesman_id=int(selected_collector))
 
     if selected_status:
         items_qs = items_qs.filter(cash_status=selected_status)

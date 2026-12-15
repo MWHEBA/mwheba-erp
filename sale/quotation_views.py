@@ -11,7 +11,9 @@ from django.shortcuts import render, redirect, get_object_or_404
 from django.urls import reverse
 from django.contrib.contenttypes.models import ContentType
 from django.utils import timezone
+from django.utils.html import format_html
 from django.utils.translation import gettext_lazy as _
+from users.decorators import require_permission
 
 from functools import wraps
 from utils.text_sanitizer import normalize_line_details
@@ -845,9 +847,10 @@ def quotation_detail(request, pk):
         "warehouses": DataScopingService.get_transaction_warehouses(request.user),
         "title": _("عرض سعر {}").format(quotation.number),
         "page_title": _("عرض سعر {}").format(quotation.number),
-        "page_subtitle": _('العميل: <a href="{}" class="text-decoration-none fw-bold text-primary"><i class="fas fa-user-tie me-1"></i>{}</a>').format(
+        "page_subtitle": format_html(
+            'العميل: <a href="{}" class="text-decoration-none fw-bold text-primary"><i class="fas fa-user-tie me-1"></i>{}</a>',
             reverse("customer:customer_detail", kwargs={"pk": quotation.customer.id}),
-            quotation.customer.name
+            quotation.customer.name,
         ),
         "page_icon": "fas fa-file-signature",
         "header_badges": header_badges,
@@ -1015,6 +1018,7 @@ def get_quotation_print_context(request, pk):
 
 
 @login_required
+@require_permission("sale.view_quotation")
 def quotation_print(request, pk):
     """
     طباعة عرض السعر (عربي / إنجليزي / ثنائي اللغة)
@@ -1024,6 +1028,7 @@ def quotation_print(request, pk):
 
 
 @login_required
+@require_permission("sale.view_quotation")
 def quotation_pdf_download(request, pk):
     """
     تصدير/تحميل عرض سعر مباشرة كـ PDF بنسق نقي
@@ -1046,12 +1051,13 @@ def quotation_pdf_download(request, pk):
 
 
 @login_required
+@require_permission("sale.view_quotation")
 def quotation_email_pdf(request, pk):
     """
     إرسال عرض السعر عبر البريد الإلكتروني للعميل مباشرة
     """
     from django.http import JsonResponse
-    quotation = get_object_or_404(Quotation, pk=pk)
+    quotation = get_object_or_404(DataScopingService.get_scoped_quotations(request.user), pk=pk)
     customer_email = quotation.customer.email if quotation.customer and quotation.customer.email else None
     if not customer_email:
         return JsonResponse({'success': False, 'message': 'لا يوجد بريد إلكتروني مسجل للعميل'}, status=400)

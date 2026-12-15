@@ -153,12 +153,18 @@
                                             <button type="button" class="btn btn-outline-primary" data-bs-toggle="modal" data-bs-target="#editModal{{ field.pk }}" title="تعديل الحقل">
                                                 <i class="fas fa-edit"></i>
                                             </button>
-                                            <a href="{% url 'sale:custom_field_toggle' field.pk %}" class="btn btn-outline-secondary" title="تغيير الحالة">
-                                                <i class="fas {% if field.is_active %}fa-eye-slash{% else %}fa-eye{% endif %}"></i>
-                                            </a>
-                                            <a href="{% url 'sale:custom_field_delete' field.pk %}" class="btn btn-outline-danger" onclick="return confirm('هل أنت تأكد من حذف هذا الحقل الإضافي؟');" title="حذف">
-                                                <i class="fas fa-trash"></i>
-                                            </a>
+                                            <form method="post" action="{% url 'sale:custom_field_toggle' field.pk %}" class="d-inline">
+                                                {% csrf_token %}
+                                                <button type="submit" class="btn btn-sm btn-outline-secondary" title="تغيير الحالة">
+                                                    <i class="fas {% if field.is_active %}fa-eye-slash{% else %}fa-eye{% endif %}"></i>
+                                                </button>
+                                            </form>
+                                            <form method="post" action="{% url 'sale:custom_field_delete' field.pk %}" class="d-inline" onsubmit="return confirm('هل أنت متأكد من حذف هذا الحقل الإضافي؟');">
+                                                {% csrf_token %}
+                                                <button type="submit" class="btn btn-sm btn-outline-danger" title="حذف">
+                                                    <i class="fas fa-trash"></i>
+                                                </button>
+                                            </form>
                                         </div>
                                     </td>
                                 </tr>

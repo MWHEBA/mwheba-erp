@@ -33,7 +33,7 @@ def purchase_return(request, pk):
     """
     إرجاع فاتورة المشتريات
     """
-    purchase = get_object_or_404(Purchase, pk=pk)
+    purchase = get_object_or_404(DataScopingService.get_scoped_purchases(request.user), pk=pk)
     items = purchase.items.all()
 
     # الحصول على الكميات المرتجعة سابقاً لكل عنصر
@@ -90,81 +90,61 @@ def purchase_return(request, pk):
                     valid_items = False  # التحقق من وجود منتجات مرتجعة
                     subtotal = 0
                     for i in range(len(item_ids)):
-                        if (
-                            not item_ids[i]
-                            or not return_quantities[i]
-                            or int(return_quantities[i]) <= 0
-                        ):
+                        try:
+                            parsed_qty = int(float(return_quantities[i]))
+                        except (TypeError, ValueError):
+                            continue
+                        if not item_ids[i] or parsed_qty <= 0:
                             continue  # تجاهل البنود الفارغة أو الصفرية
 
-                        try:
-                            purchase_item = get_object_or_404(
-                                PurchaseItem, id=item_ids[i]
+                        purchase_item = get_object_or_404(
+                            PurchaseItem, id=item_ids[i], purchase=purchase
+                        )
+                        return_quantity = parsed_qty
+                        previously_returned = previously_returned_quantities.get(
+                            purchase_item.id, 0
+                        )
+                        available_quantity = (
+                            purchase_item.quantity - previously_returned
+                        )
+
+                        return_reason = (
+                            return_reasons[i]
+                            if i < len(return_reasons) and return_reasons[i]
+                            else "إرجاع بضاعة"
+                        )
+
+                        # التأكد من أن الكمية المرتجعة لا تتجاوز الكمية المتبقية
+                        if return_quantity > available_quantity:
+                            messages.warning(
+                                request,
+                                f"تم تعديل الكمية المرتجعة للمنتج {purchase_item.product.name} إلى {available_quantity} (الكمية المتبقية المتاحة للإرجاع)",
                             )
-                            return_quantity = int(float(return_quantities[i]))
-                            previously_returned = previously_returned_quantities.get(
-                                purchase_item.id, 0
-                            )
-                            available_quantity = (
-                                purchase_item.quantity - previously_returned
-                            )
+                            return_quantity = available_quantity
 
-                            return_reason = (
-                                return_reasons[i]
-                                if i < len(return_reasons) and return_reasons[i]
-                                else "إرجاع بضاعة"
-                            )
-
-                            # التأكد من أن الكمية المرتجعة لا تتجاوز الكمية المتبقية
-                            if return_quantity > available_quantity:
-                                messages.warning(
-                                    request,
-                                    f"تم تعديل الكمية المرتجعة للمنتج {purchase_item.product.name} إلى {available_quantity} (الكمية المتبقية المتاحة للإرجاع)",
-                                )
-                                return_quantity = available_quantity
-
-                            # تجاهل العناصر التي ليس لديها كمية متاحة للإرجاع
-                            if return_quantity <= 0:
-                                continue
-
-                            # إنشاء بند المرتجع
-                            return_item = PurchaseReturnItem(
-                                purchase_return=purchase_return,
-                                purchase_item=purchase_item,
-                                product=purchase_item.product,
-                                quantity=return_quantity,
-                                unit_price=purchase_item.unit_price,
-                                discount=0,  # تعيين قيمة افتراضية
-                                total=(
-                                    return_quantity * purchase_item.unit_price
-                                ),  # حساب الإجمالي
-                                reason=return_reason,
-                            )
-                            return_item.save()
-
-                            valid_items = True  # تم إنشاء بند واحد على الأقل بنجاح
-
-                            # تحديث المجموع
-                            subtotal += return_item.total
-
-                            # إنشاء حركة مخزون صادر (مرتجع مشتريات) عبر MovementService
-                            from governance.services.movement_service import MovementService
-                            movement_service = MovementService()
-                            
-                            movement_service.process_movement(
-                                product_id=purchase_item.product.id,
-                                quantity_change=return_quantity,
-                                movement_type='out',
-                                source_reference=f"PURCHASE_RETURN:{purchase_return.number}",
-                                idempotency_key=f"SM:purchase_return:{purchase_return.id}:item:{return_item.id}",
-                                user=request.user,
-                                warehouse_id=purchase_return.warehouse.id,
-                                document_number=purchase_return.number,
-                                notes=f"مرتجع مشتريات - {return_reason}"
-                            )
-                        except Exception as e:
-                            logger.error(f"Error processing return item: {str(e)}")
+                        # تجاهل العناصر التي ليس لديها كمية متاحة للإرجاع
+                        if return_quantity <= 0:
                             continue
+
+                        # إنشاء بند المرتجع
+                        return_item = PurchaseReturnItem(
+                            purchase_return=purchase_return,
+                            purchase_item=purchase_item,
+                            product=purchase_item.product,
+                            quantity=return_quantity,
+                            unit_price=purchase_item.unit_price,
+                            discount=0,  # تعيين قيمة افتراضية
+                            total=(
+                                return_quantity * purchase_item.unit_price
+                            ),  # حساب الإجمالي
+                            reason=return_reason,
+                        )
+                        return_item.save()
+
+                        valid_items = True  # تم إنشاء بند واحد على الأقل بنجاح
+
+                        # تحديث المجموع (خصم المخزون يتم ذرياً عند التأكيد في purchase_return_confirm)
+                        subtotal += return_item.total
 
                     if not valid_items:
                         # إذا لم يتم إضافة أي بنود صالحة، قم بإلغاء العملية
@@ -391,14 +371,16 @@ def purchase_return_detail(request, pk):
                 "icon": "fa-check",
                 "text": "تأكيد المرتجع",
                 "class": "btn-success",
-                "onclick": "return confirm('هل أنت متأكد من تأكيد هذا المرتجع؟')",
+                "is_post": True,
+                "confirm_message": "هل أنت متأكد من تأكيد هذا المرتجع؟ سيتم خصم الكميات من المخزون.",
             },
             {
                 "url": reverse("purchase:purchase_return_cancel", kwargs={"pk": purchase_return.pk}),
                 "icon": "fa-times",
                 "text": "إلغاء المرتجع",
                 "class": "btn-danger",
-                "onclick": "return confirm('هل أنت متأكد من إلغاء هذا المرتجع؟')",
+                "is_post": True,
+                "confirm_message": "هل أنت متأكد من إلغاء هذا المرتجع؟",
             },
         ])
     elif purchase_return.status == 'confirmed':
@@ -459,6 +441,22 @@ def purchase_return_confirm(request, pk):
 
     try:
         with transaction.atomic():
+            from governance.services.movement_service import MovementService
+
+            movement_service = MovementService()
+            for return_item in purchase_return.items.select_related('product').all():
+                movement_service.process_movement(
+                    product_id=return_item.product_id,
+                    quantity_change=return_item.quantity,
+                    movement_type='out',
+                    source_reference=f"PURCHASE_RETURN:{purchase_return.number}",
+                    idempotency_key=f"SM:purchase_return:{purchase_return.id}:item:{return_item.id}",
+                    user=request.user,
+                    warehouse_id=purchase_return.warehouse_id,
+                    document_number=purchase_return.number,
+                    notes=f"مرتجع مشتريات - {return_item.reason or 'إرجاع بضاعة'}",
+                )
+
             # تحديث حالة المرتجع إلى مؤكد
             purchase_return.status = "confirmed"
             purchase_return.save()

@@ -8,6 +8,7 @@ from django.contrib import messages
 from users.decorators import require_permission
 from django.db import transaction
 from django.utils import timezone
+from django.utils.html import format_html
 from django.utils.translation import gettext as _
 from django.urls import reverse
 from django.core.paginator import Paginator
@@ -53,13 +54,13 @@ def purchase_list(request):
 
     # تصفية حسب المورد
     supplier = request.GET.get("supplier")
-    if supplier:
-        purchases_query = purchases_query.filter(supplier_id=supplier)
+    if supplier and str(supplier).isdigit():
+        purchases_query = purchases_query.filter(supplier_id=int(supplier))
 
     # تصفية حسب المخزن
     warehouse = request.GET.get("warehouse")
-    if warehouse:
-        purchases_query = purchases_query.filter(warehouse_id=warehouse)
+    if warehouse and str(warehouse).isdigit():
+        purchases_query = purchases_query.filter(warehouse_id=int(warehouse))
 
     # تصفية حسب حالة الدفع
     payment_status = request.GET.get("payment_status")
@@ -217,9 +218,12 @@ def purchase_list(request):
         for it in items:
             p_name = it.product.name if it.product else 'منتج'
             badges.append(
-                f'<span class="badge bg-light text-dark border me-1 mb-1" style="font-size: 0.85rem;">'
-                f'<i class="fas fa-box text-primary me-1"></i>{p_name}'
-                f'</span>'
+                format_html(
+                    '<span class="badge bg-light text-dark border me-1 mb-1" style="font-size: 0.85rem;">'
+                    '<i class="fas fa-box text-primary me-1"></i>{}'
+                    '</span>',
+                    p_name,
+                )
             )
         items_summary = "".join(badges) if badges else '<span class="text-muted">-</span>'
 
@@ -487,6 +491,13 @@ def purchase_create(request, supplier_id=None):
                             except (ValueError, TypeError):
                                 discount = Decimal("0")
 
+                            if quantity <= Decimal("0"):
+                                raise ValidationError(f"كمية الصنف '{product.name}' يجب أن تكون أكبر من الصفر.")
+                            if unit_price < Decimal("0"):
+                                raise ValidationError(f"سعر وحدة الصنف '{product.name}' لا يمكن أن يكون سالباً.")
+                            if discount < Decimal("0") or discount > (quantity * unit_price):
+                                raise ValidationError(f"خصم الصنف '{product.name}' لا يمكن أن يكون سالباً أو أكبر من إجمالي البند.")
+
                             raw_det = details_list[i] if i < len(details_list) and details_list[i] else ""
                             clean_details = normalize_line_details(raw_det, row_index=i + 1)
 
@@ -524,6 +535,13 @@ def purchase_create(request, supplier_id=None):
                     vat_rate = Decimal(str(request.POST.get('vat_rate', default_tax_rate_str) or default_tax_rate_str))
                     wht_active = request.POST.get('wht_active') in ['on', 'true', True]
                     wht_rate = Decimal(str(request.POST.get('wht_rate', '1.00') or '1.00'))
+
+                    if purchase.discount < Decimal("0"):
+                        raise ValidationError("خصم الفاتورة لا يمكن أن يكون سالباً.")
+                    if vat_rate < Decimal("0") or vat_rate > Decimal("100"):
+                        raise ValidationError("نسبة ضريبة القيمة المضافة يجب أن تكون بين 0% و 100%.")
+                    if wht_rate < Decimal("0") or wht_rate > Decimal("100"):
+                        raise ValidationError("نسبة ضريبة الخصم من المنبع يجب أن تكون بين 0% و 100%.")
 
                     purchase.tax_active = tax_active
                     purchase.vat_active = vat_active
@@ -793,9 +811,10 @@ def purchase_detail(request, pk):
         "payments": payments,
         "title": f"{invoice_type_name} {purchase.number}",
         "page_title": f"{invoice_type_name} {purchase.number}",
-        "page_subtitle": _('المورد: <a href="{}" class="text-decoration-none fw-bold text-primary"><i class="fas fa-truck me-1"></i>{}</a>').format(
+        "page_subtitle": format_html(
+            'المورد: <a href="{}" class="text-decoration-none fw-bold text-primary"><i class="fas fa-truck me-1"></i>{}</a>',
             reverse("supplier:supplier_detail", args=[purchase.supplier.pk]),
-            purchase.supplier.name
+            purchase.supplier.name,
         ),
         "page_icon": purchase.invoice_type_icon,
         "show_post_alert": show_post_alert,
@@ -899,7 +918,7 @@ def allocate_supplier_prepaid_balance(request, pk):
     """
     تخصيص وتسوية رصيد مسبق/دفعة مقدمة للمورد على فاتورة مشتريات بنسبة 1:1 للعملات المتطابقة
     """
-    purchase = get_object_or_404(Purchase, pk=pk)
+    purchase = get_object_or_404(DataScopingService.get_scoped_purchases(request.user), pk=pk)
     if not purchase.supplier:
         messages.error(request, _("لا يوجد مورد مرتبط بهذه الفاتورة."))
         return redirect("purchase:purchase_detail", pk=purchase.pk)
@@ -1051,6 +1070,13 @@ def purchase_update(request, pk):
                         except (ValueError, TypeError):
                             discount = Decimal("0")
 
+                        if quantity <= Decimal("0"):
+                            raise ValidationError(f"كمية الصنف '{product.name}' يجب أن تكون أكبر من الصفر.")
+                        if unit_price < Decimal("0"):
+                            raise ValidationError(f"سعر وحدة الصنف '{product.name}' لا يمكن أن يكون سالباً.")
+                        if discount < Decimal("0") or discount > (quantity * unit_price):
+                            raise ValidationError(f"خصم الصنف '{product.name}' لا يمكن أن يكون سالباً أو أكبر من إجمالي البند.")
+
                         # معالجة تفاصيل السطر مع درع الحماية
                         raw_item_id = item_ids[i] if i < len(item_ids) and item_ids[i] else None
                         if has_details_in_post:
@@ -1137,12 +1163,13 @@ def purchase_update(request, pk):
                         id__in=saved_item_ids
                     ).delete()
 
-                    # تحديث المجموع الفرعي والإجمالي
+                    # تحديث المجموع الفرعي والإجمالي مع احترام الخصم من المنبع والتسوية
                     updated_purchase.subtotal = subtotal
                     updated_purchase.tax = tax_value
-                    updated_purchase.total = (
-                        subtotal - Decimal(updated_purchase.discount) + tax_value
-                    )
+                    net_base = max(Decimal("0.00"), subtotal - Decimal(updated_purchase.discount or 0))
+                    wht_amt = Decimal(getattr(updated_purchase, 'wht_amount', 0) or 0)
+                    adj_amt = Decimal(getattr(updated_purchase, 'adjustment_amount', 0) or 0)
+                    updated_purchase.total = max(Decimal("0.00"), net_base + tax_value - wht_amt + adj_amt)
 
                     # حفظ التعديلات
                     updated_purchase.save()
@@ -1533,7 +1560,7 @@ def purchase_email_pdf(request, pk):
     إرسال فاتورة المشتريات عبر البريد الإلكتروني للمورد مباشرة
     """
     from django.http import JsonResponse
-    purchase = get_object_or_404(Purchase, pk=pk)
+    purchase = get_object_or_404(DataScopingService.get_scoped_purchases(request.user), pk=pk)
     supplier_email = purchase.supplier.email if purchase.supplier and purchase.supplier.email else None
     if not supplier_email:
         return JsonResponse({'success': False, 'message': 'لا يوجد بريد إلكتروني مسجل للمورد'}, status=400)
@@ -1555,7 +1582,7 @@ def purchase_duplicate(request, pk):
     نسخ فاتورة مشتريات - فتح صفحة الإنشاء مع تحميل بيانات الفاتورة الأصلية
     المستخدم يراجع ويعدّل ثم يحفظ
     """
-    original = get_object_or_404(Purchase, pk=pk)
+    original = get_object_or_404(DataScopingService.get_scoped_purchases(request.user), pk=pk)
 
     # تحديد نوع الفاتورة
     is_service_invoice = original.is_service_invoice

@@ -10,6 +10,7 @@ Sale Service - خدمة موحدة لإدارة المبيعات
 """
 from decimal import Decimal
 from django.db import transaction
+from django.db.models import Sum
 from django.utils import timezone
 from django.contrib.auth import get_user_model
 from django.core.exceptions import ValidationError, PermissionDenied
@@ -99,6 +100,13 @@ class SaleService:
                 (Decimal(str(it.get('quantity', 0))) * Decimal(str(it.get('unit_price', 0)))) - Decimal(str(it.get('discount', 0)))
                 for it in items_data
             )
+            header_disc = Decimal(str(data.get('discount', 0) or 0))
+            header_disc_type = data.get('discount_type', 'fixed')
+            if header_disc_type == 'percentage':
+                net_total_approx = max(Decimal("0.00"), subtotal_approx - (subtotal_approx * header_disc / Decimal("100.00")))
+            else:
+                net_total_approx = max(Decimal("0.00"), subtotal_approx - header_disc)
+
             PricingSecurityValidator.validate_document_pricing(
                 user=user,
                 items_data=items_data,
@@ -106,9 +114,11 @@ class SaleService:
                 price_list=data.get('price_list_id') or data.get('price_list'),
                 currency=currency_obj,
                 exchange_rate=sys_rate,
-                discount=Decimal(str(data.get('discount', 0))),
-                discount_type=data.get('discount_type', 'fixed'),
+                discount=header_disc,
+                discount_type=header_disc_type,
                 payment_method=data.get('payment_method', 'credit'),
+                subtotal=subtotal_approx,
+                total_amount=net_total_approx,
             )
             # التحقق من أمر الشغل وقفله تشاؤمياً لمنع race conditions
             work_order_id = data.get('work_order_id')
@@ -286,6 +296,12 @@ class SaleService:
         qty = Decimal(str(item_data['quantity']))
         unit_p = Decimal(str(item_data['unit_price']))
         disc = Decimal(str(item_data.get('discount', 0)))
+        if qty <= Decimal("0"):
+            raise ValidationError("كمية البند يجب أن تكون أكبر من الصفر.")
+        if unit_p < Decimal("0"):
+            raise ValidationError("سعر الوحدة لا يمكن أن يكون سالباً.")
+        if disc < Decimal("0") or disc > (qty * unit_p):
+            raise ValidationError("خصم البند لا يمكن أن يكون سالباً أو أكبر من إجمالي البند.")
 
         # تحديد مخزن البند الفعلي
         item_warehouse_id = item_data.get('warehouse_id') or item_data.get('warehouse')
@@ -1334,9 +1350,27 @@ class SaleService:
         إضافة بند للمرتجع
         """
         from sale.models import SaleItem
-        
-        sale_item = SaleItem.objects.get(id=item_data['sale_item_id'])
+
+        sale_item = SaleItem.objects.select_for_update().get(
+            id=item_data['sale_item_id'],
+            sale=sale_return.sale,
+        )
         qty = Decimal(str(item_data['quantity']))
+        if qty <= 0:
+            raise ValidationError("الكمية المرتجعة يجب أن تكون أكبر من الصفر.")
+
+        already_returned = (
+            SaleReturnItem.objects.filter(sale_item=sale_item)
+            .exclude(sale_return__status='cancelled')
+            .exclude(sale_return=sale_return)
+            .aggregate(total=Sum('quantity'))['total']
+            or Decimal('0')
+        )
+        remaining_qty = Decimal(str(sale_item.quantity)) - Decimal(str(already_returned))
+        if qty > remaining_qty:
+            raise ValidationError(
+                f"الكمية المرتجعة ({qty}) تتجاوز الكمية المتبقية القابلة للإرجاع ({remaining_qty}) للصنف {sale_item.product.name}."
+            )
         item_tax_rate = sale_item.tax_rate or Decimal('0')
         item_is_taxable = sale_item.is_taxable
         item_tax_amount = (qty * (sale_item.tax_amount / sale_item.quantity)) if (sale_item.quantity and sale_item.quantity > 0) else Decimal('0')

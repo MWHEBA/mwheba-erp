@@ -7,6 +7,7 @@ from django.contrib.auth.decorators import login_required
 from django.views.decorators.http import require_POST
 from django.contrib import messages
 from django.utils import timezone
+from django.utils.html import format_html
 from django.utils.translation import gettext as _
 from django.urls import reverse
 from django.core.paginator import Paginator
@@ -845,46 +846,6 @@ def add_payment(request, pk):
 
 
 @login_required
-@require_permission("sale.change_sale")
-def allocate_prepaid_balance(request, pk):
-    """
-    تخصيص رصيد مسبق للعميل على فاتورة مبيعات (آلياً FIFO أو يدوي)
-    """
-    from users.services.data_scoping_service import DataScopingService
-    sale = get_object_or_404(DataScopingService.get_scoped_sales(request.user), pk=pk)
-    if request.method == "POST":
-        amount_str = request.POST.get("amount")
-        is_auto = request.POST.get("auto_fifo") == "true"
-
-        try:
-            from customer.services.customer_allocation_audit_service import CustomerAllocationAuditService
-            from decimal import Decimal
-            available = sale.customer.available_prepaid_balance if sale.customer else Decimal("0.00")
-            open_amount = sale.total - (sale.amount_paid or Decimal("0.00"))
-
-            if is_auto:
-                alloc_amount = min(available, open_amount)
-            else:
-                alloc_amount = Decimal(amount_str) if amount_str else Decimal("0.00")
-
-            if alloc_amount <= Decimal("0.00"):
-                messages.error(request, "يرجى إدخال مبلغ تخصيص أكبر من صفر.")
-            elif alloc_amount > available:
-                messages.error(request, f"المبلغ المطلوب ({alloc_amount}) يتجاوز الرصيد المسبق المتاح للعميل ({available}).")
-            else:
-                CustomerAllocationAuditService.allocate_customer_prepaid_balance_to_sale(
-                    sale=sale,
-                    amount_to_allocate=alloc_amount,
-                    user=request.user
-                )
-                messages.success(request, f"تم تخصيص {alloc_amount} ج.م من الرصيد المسبق على الفاتورة بنجاح.")
-        except Exception as e:
-            messages.error(request, f"حدث خطأ أثناء تخصيص الرصيد المسبق: {str(e)}")
-
-    return redirect("sale:sale_detail", pk=sale.pk)
-
-
-@login_required
 @require_permission("sale.add_salereturn")
 def sale_return(request, pk):
     """
@@ -984,9 +945,10 @@ def sale_detail(request, pk):
         "statistics": statistics,
         "title": f"فاتورة مبيعات {sale.number}",
         "page_title": f"فاتورة مبيعات {sale.number}",
-        "page_subtitle": _('العميل: <a href="{}" class="text-decoration-none fw-bold text-primary"><i class="fas fa-user-tie me-1"></i>{}</a>').format(
+        "page_subtitle": format_html(
+            'العميل: <a href="{}" class="text-decoration-none fw-bold text-primary"><i class="fas fa-user-tie me-1"></i>{}</a>',
             reverse("customer:customer_detail", kwargs={"pk": sale.customer.id}),
-            sale.customer.name
+            sale.customer.name,
         ) if sale.customer else _('العميل: <span class="text-muted">عميل نقدي / غير محدد</span>'),
         "page_icon": "fas fa-file-invoice-dollar",
         "header_buttons": (
@@ -1104,20 +1066,22 @@ def sale_list(request):
 
     # تصفية حسب العميل
     customer = request.GET.get("customer")
-    if customer:
-        sales_query = sales_query.filter(customer_id=customer)
+    if customer and str(customer).isdigit():
+        sales_query = sales_query.filter(customer_id=int(customer))
 
     # تصفية حسب المخزن
     warehouse = request.GET.get("warehouse")
-    if warehouse:
+    if warehouse and str(warehouse).isdigit():
+        wh_id = int(warehouse)
         sales_query = sales_query.filter(
-            models.Q(warehouse_id=warehouse) | models.Q(items__warehouse_id=warehouse)
+            models.Q(warehouse_id=wh_id) | models.Q(items__warehouse_id=wh_id)
         ).distinct()
 
     # تصفية حسب مسؤول المبيعات
     salesman_filter = request.GET.get("salesman")
-    if salesman_filter:
-        sales_query = sales_query.filter(models.Q(salesman_id=salesman_filter) | models.Q(created_by_id=salesman_filter))
+    if salesman_filter and str(salesman_filter).isdigit():
+        sm_id = int(salesman_filter)
+        sales_query = sales_query.filter(models.Q(salesman_id=sm_id) | models.Q(created_by_id=sm_id))
 
     # تصفية حسب حالة الدفع
     payment_status = request.GET.get("payment_status")
@@ -1238,9 +1202,12 @@ def sale_list(request):
         for it in items:
             p_name = it.product.name if it.product else 'منتج'
             badges.append(
-                f'<span class="badge bg-light text-dark border me-1 mb-1" style="font-size: 0.85rem;">'
-                f'<i class="fas fa-box text-primary me-1"></i>{p_name}'
-                f'</span>'
+                format_html(
+                    '<span class="badge bg-light text-dark border me-1 mb-1" style="font-size: 0.85rem;">'
+                    '<i class="fas fa-box text-primary me-1"></i>{}'
+                    '</span>',
+                    p_name,
+                )
             )
             if it.warehouse and it.warehouse.name not in item_wh_names:
                 item_wh_names.append(it.warehouse.name)
@@ -1511,7 +1478,7 @@ def sale_email_pdf(request, pk):
     إرسال الفاتورة عبر البريد الإلكتروني للعميل مباشرة
     """
     from django.http import JsonResponse
-    sale = get_object_or_404(Sale, pk=pk)
+    sale = get_object_or_404(DataScopingService.get_scoped_sales(request.user), pk=pk)
     customer_email = sale.customer.email if sale.customer and sale.customer.email else None
     if not customer_email:
         return JsonResponse({'success': False, 'message': 'لا يوجد بريد إلكتروني مسجل للعميل'}, status=400)
@@ -1541,7 +1508,7 @@ def sale_print_thermal(request, pk):
         messages.error(request, "الطباعة الحرارية غير مفعلة في إعدادات النظام")
         return redirect("sale:sale_detail", pk=pk)
 
-    sale = get_object_or_404(Sale, pk=pk)
+    sale = get_object_or_404(DataScopingService.get_scoped_sales(request.user), pk=pk)
     items = sale.items.all()
     
     # جلب الإعدادات المحددة للشركة وعرض الورق
@@ -1829,11 +1796,15 @@ def payment_detail(request, pk):
 
 @login_required
 @require_permission("financial.change_journalentry")
+@require_POST
 def post_payment(request, payment_id):
     """
     ترحيل دفعة
     """
-    payment = get_object_or_404(SalePayment, pk=payment_id)
+    payment = get_object_or_404(
+        SalePayment.objects.filter(sale__in=DataScopingService.get_scoped_sales(request.user)),
+        pk=payment_id,
+    )
     
     if payment.is_posted:
         messages.warning(request, "هذه الدفعة مرحلة بالفعل")
@@ -1860,11 +1831,15 @@ def post_payment(request, payment_id):
 
 @login_required
 @require_permission("financial.change_journalentry")
+@require_POST
 def unpost_payment(request, payment_id):
     """
     إلغاء ترحيل دفعة
     """
-    payment = get_object_or_404(SalePayment, pk=payment_id)
+    payment = get_object_or_404(
+        SalePayment.objects.filter(sale__in=DataScopingService.get_scoped_sales(request.user)),
+        pk=payment_id,
+    )
     
     if not payment.is_posted:
         messages.warning(request, "هذه الدفعة غير مرحلة")
@@ -1883,11 +1858,15 @@ def unpost_payment(request, payment_id):
 
 @login_required
 @require_permission("financial.change_journalentry")
+@require_POST
 def unpost_payment_only(request, payment_id):
     """
     إلغاء ترحيل دفعة فقط (بدون إعادة توجيه)
     """
-    payment = get_object_or_404(SalePayment, pk=payment_id)
+    payment = get_object_or_404(
+        SalePayment.objects.filter(sale__in=DataScopingService.get_scoped_sales(request.user)),
+        pk=payment_id,
+    )
     
     if not payment.is_posted:
         messages.warning(request, "هذه الدفعة غير مرحلة")
@@ -1905,11 +1884,16 @@ def unpost_payment_only(request, payment_id):
 
 
 @login_required
+@require_permission("sale.delete_salepayment")
+@require_POST
 def delete_payment(request, payment_id):
     """
     حذف دفعة مبيعات - يُسمح بالحذف فقط للدفعات غير المرحلة (المسودة)
     """
-    payment = get_object_or_404(SalePayment, pk=payment_id)
+    payment = get_object_or_404(
+        SalePayment.objects.filter(sale__in=DataScopingService.get_scoped_sales(request.user)),
+        pk=payment_id,
+    )
     sale = payment.sale
     
     if not payment.can_delete:
@@ -1947,11 +1931,15 @@ def delete_payment(request, payment_id):
 
 
 @login_required
+@require_permission("sale.change_salepayment")
 def edit_payment(request, payment_id):
     """
     تعديل دفعة
     """
-    payment = get_object_or_404(SalePayment, pk=payment_id)
+    payment = get_object_or_404(
+        SalePayment.objects.filter(sale__in=DataScopingService.get_scoped_sales(request.user)),
+        pk=payment_id,
+    )
     
     if payment.is_posted:
         messages.error(request, "لا يمكن تعديل دفعة مرحلة. يجب إلغاء الترحيل أولاً")
@@ -2125,7 +2113,10 @@ def sale_return_detail(request, pk):
     """
     تفاصيل مرتجع مبيعات
     """
-    sale_return = get_object_or_404(SaleReturn, pk=pk)
+    sale_return = get_object_or_404(
+        SaleReturn.objects.filter(sale__in=DataScopingService.get_scoped_sales(request.user)),
+        pk=pk,
+    )
     items = sale_return.items.select_related("product").all()
     
     header_buttons = [
@@ -2181,11 +2172,15 @@ def sale_return_detail(request, pk):
 
 @login_required
 @require_permission("sale.change_salereturn")
+@require_POST
 def sale_return_confirm(request, pk):
     """
     تأكيد مرتجع مبيعات
     """
-    sale_return = get_object_or_404(SaleReturn, pk=pk)
+    sale_return = get_object_or_404(
+        SaleReturn.objects.filter(sale__in=DataScopingService.get_scoped_sales(request.user)),
+        pk=pk,
+    )
     
     if sale_return.status == "confirmed":
         messages.warning(request, "هذا المرتجع مؤكد بالفعل")
@@ -2205,11 +2200,15 @@ def sale_return_confirm(request, pk):
 
 @login_required
 @require_permission("sale.change_salereturn")
+@require_POST
 def sale_return_cancel(request, pk):
     """
     إلغاء مرتجع مبيعات
     """
-    sale_return = get_object_or_404(SaleReturn, pk=pk)
+    sale_return = get_object_or_404(
+        SaleReturn.objects.filter(sale__in=DataScopingService.get_scoped_sales(request.user)),
+        pk=pk,
+    )
     
     if sale_return.status == "cancelled":
         messages.warning(request, "هذا المرتجع ملغي بالفعل")
@@ -2519,6 +2518,7 @@ def custom_field_edit(request, pk):
 
 
 @login_required
+@require_POST
 def custom_field_toggle(request, pk):
     """
     تفعيل أو تعطيل حقل إضافي
@@ -2538,6 +2538,7 @@ def custom_field_toggle(request, pk):
 
 
 @login_required
+@require_POST
 def custom_field_delete(request, pk):
     """
     حذف تعريف حقل إضافي
@@ -2615,7 +2616,7 @@ def allocate_prepaid_balance(request, pk):
     """
     تخصيص وتسوية مبلغ من الرصيد المسبق للعميل على الفاتورة بنسبة 1:1 للعملات المتطابقة
     """
-    sale = get_object_or_404(Sale, pk=pk)
+    sale = get_object_or_404(DataScopingService.get_scoped_sales(request.user), pk=pk)
     if not sale.customer:
         messages.error(request, _("لا يوجد عميل مرتبط بهذه الفاتورة."))
         return redirect("sale:sale_detail", pk=sale.pk)

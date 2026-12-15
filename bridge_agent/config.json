@@ -3,9 +3,10 @@
     "device_port": 4370,
     "server_url": "http://127.0.0.1:8000",
     "agent_code": "ZKTeco",
-    "agent_secret": "zkteco-secret-key-2025",
+    "agent_secret": "",
     "sync_interval": 5,
-    "auto_discover_ip": true,
+    "auto_discover_ip": false,
+    "allow_insecure_http": false,
     "comments": {
         "device_ip": "IP address of ZKTeco device in local network",
         "device_port": "Port number (default: 4370)",

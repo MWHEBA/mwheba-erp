@@ -9,6 +9,7 @@ from django.contrib.auth.decorators import login_required
 from django.views.decorators.http import require_POST
 from django.contrib import messages
 from django.utils import timezone
+from django.utils.html import format_html
 from django.utils.translation import gettext as _
 from django.urls import reverse
 from django.core.paginator import Paginator
@@ -173,9 +174,9 @@ def price_list_list(request):
     # بناء بيانات الجدول الموحد
     price_lists_data = []
     for pl in page_obj:
-        name_html = f'<div class="fw-bold text-primary mb-0"><i class="fas fa-tags me-1 text-muted"></i>{pl.name}</div>'
-        currency_html = f'<span class="badge bg-light text-dark border fw-bold">{pl.currency}</span>'
-        cust_type_html = f'<span class="badge bg-light text-secondary border">{pl.customer_type or "الكل"}</span>'
+        name_html = format_html('<div class="fw-bold text-primary mb-0"><i class="fas fa-tags me-1 text-muted"></i>{}</div>', pl.name)
+        currency_html = format_html('<span class="badge bg-light text-dark border fw-bold">{}</span>', pl.currency)
+        cust_type_html = format_html('<span class="badge bg-light text-secondary border">{}</span>', pl.customer_type or "الكل")
         eff_date_html = pl.effective_from.strftime("%Y-%m-%d") if pl.effective_from else "-"
 
         items_html = f'<span class="badge bg-info text-white">{pl.items_count} بنود</span>'

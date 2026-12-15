@@ -8,6 +8,7 @@ from decimal import Decimal
 from django.http import JsonResponse
 from django.views.decorators.http import require_POST
 from django.contrib.auth.decorators import login_required
+from users.decorators import require_permission
 
 from sale.services.pricing_service import PricingService
 
@@ -15,6 +16,7 @@ logger = logging.getLogger(__name__)
 
 
 @login_required
+@require_permission("sale.view_sale")
 @require_POST
 def evaluate_cart_api(request):
     """
@@ -110,7 +112,7 @@ def evaluate_cart_api(request):
         clean_response = sanitize_decimal(cart_result)
         clean_response["success"] = True
         clean_response["lines"] = clean_response.get("items", [])
-        can_view_profit_margin = getattr(request.user, 'can_view_profit_margin', True)
+        can_view_profit_margin = getattr(request.user, 'can_view_profit_margin', False)
         for line in clean_response["lines"]:
             if "discount" not in line:
                 line["discount"] = line.get("applied_discount", 0)

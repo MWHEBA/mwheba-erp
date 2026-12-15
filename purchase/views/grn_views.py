@@ -25,12 +25,12 @@ def grn_list(request):
     grns = GoodsReceivedNote.objects.select_related('supplier', 'warehouse', 'purchase', 'purchase_order', 'journal_entry').order_by('-received_date', '-id')
 
     supplier_id = request.GET.get('supplier')
-    if supplier_id:
-        grns = grns.filter(supplier_id=supplier_id)
+    if supplier_id and str(supplier_id).isdigit():
+        grns = grns.filter(supplier_id=int(supplier_id))
 
     warehouse_id = request.GET.get('warehouse')
-    if warehouse_id:
-        grns = grns.filter(warehouse_id=warehouse_id)
+    if warehouse_id and str(warehouse_id).isdigit():
+        grns = grns.filter(warehouse_id=int(warehouse_id))
 
     status_filter = request.GET.get('status')
     if status_filter:

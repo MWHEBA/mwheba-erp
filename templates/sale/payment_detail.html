@@ -457,16 +457,19 @@
                         {% endif %}
                         
                         {% if payment.status == 'draft' %}
-                        <a href="{% url 'sale:post_payment' payment.id %}" 
-                           class="btn btn-success"
-                           onclick="return confirm('هل تريد ترحيل هذه الدفعة؟ سيتم إنشاء القيد المحاسبي.')">
-                            <i class="fas fa-check me-1"></i>ترحيل الدفعة
-                        </a>
+                        <form method="post" action="{% url 'sale:post_payment' payment.id %}" class="d-inline" onsubmit="return confirm('هل تريد ترحيل هذه الدفعة؟ سيتم إنشاء القيد المحاسبي.');">
+                            {% csrf_token %}
+                            <button type="submit" class="btn btn-success">
+                                <i class="fas fa-check me-1"></i>ترحيل الدفعة
+                            </button>
+                        </form>
                         {% elif payment.status == 'posted' %}
-                        <a href="{% url 'sale:unpost_payment' payment.id %}" 
-                           class="btn btn-warning">
-                            <i class="fas fa-undo me-1"></i>إلغاء الترحيل
-                        </a>
+                        <form method="post" action="{% url 'sale:unpost_payment' payment.id %}" class="d-inline" onsubmit="return confirm('هل تريد إلغاء ترحيل هذه الدفعة؟');">
+                            {% csrf_token %}
+                            <button type="submit" class="btn btn-warning">
+                                <i class="fas fa-undo me-1"></i>إلغاء الترحيل
+                            </button>
+                        </form>
                         {% endif %}
                         
                         <button type="button" class="btn btn-outline-success btn-wa-action" data-wa-trigger data-content-type-id="{{ payment_content_type_id }}" data-object-id="{{ payment.pk }}" data-partner-id="{% if payment.sale and payment.sale.customer %}{{ payment.sale.customer.pk }}{% elif sale and sale.customer %}{{ sale.customer.pk }}{% endif %}" data-partner-type="customer" data-has-pdf="false" data-doc-number="{{ payment.payment_code|default:payment.pk }}" data-doc-title="{% trans 'سند قبض مالي' %}" data-phone="{% if payment.sale and payment.sale.customer %}{{ payment.sale.customer.phone_primary|default:payment.sale.customer.phone }}{% elif sale and sale.customer %}{{ sale.customer.phone_primary|default:sale.customer.phone }}{% endif %}">

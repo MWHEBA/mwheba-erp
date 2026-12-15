@@ -8,6 +8,7 @@ Purchase Service - خدمة موحدة لإدارة المشتريات
 الهدف: ضمان الالتزام الكامل بمعايير الحوكمة والتدقيق
 """
 from decimal import Decimal
+from django.core.exceptions import ValidationError
 from django.db import transaction
 from django.utils import timezone
 from django.contrib.auth import get_user_model
@@ -221,7 +222,15 @@ class PurchaseService:
             PurchasePayment: الدفعة المنشأة
         """
         try:
+            # قفل الفاتورة تشاؤمياً في بداية المعاملة لمنع السداد الزائد المتزامن في جميع المسارات
+            purchase = Purchase.objects.select_for_update().get(pk=purchase.pk)
             amount = Decimal(str(payment_data['amount']))
+            if amount <= Decimal('0.00'):
+                raise ValidationError("مبلغ الدفعة يجب أن يكون أكبر من الصفر.")
+            if amount > purchase.amount_due:
+                raise ValidationError(
+                    f"مبلغ الدفعة ({amount}) يتجاوز المبلغ المستحق على الفاتورة ({purchase.amount_due})."
+                )
             pm = payment_data.get('payment_method', 'cash')
 
             # معالجة خاصة للخصم المباشر من الرصيد المسبق للمورد

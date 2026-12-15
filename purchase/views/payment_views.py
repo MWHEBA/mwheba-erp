@@ -4,8 +4,10 @@ Purchase Payment Views
 """
 from django.shortcuts import render, redirect, get_object_or_404
 from django.contrib.auth.decorators import login_required
+from django.views.decorators.http import require_POST
 from django.contrib import messages
 from users.decorators import require_permission
+from users.services.data_scoping_service import DataScopingService
 from django.db import transaction
 from django.utils import timezone
 from django.utils.translation import gettext as _
@@ -94,7 +96,7 @@ def add_payment(request, pk):
     from financial.services.validation_service import FinancialValidationService
     from purchase.services.purchase_service import PurchaseService
     
-    purchase = get_object_or_404(Purchase, pk=pk)
+    purchase = get_object_or_404(DataScopingService.get_scoped_purchases(request.user), pk=pk)
 
     # التحقق من أن الفاتورة غير مسددة بالكامل
     if purchase.amount_due <= Decimal('0.00') or purchase.payment_status == 'paid':
@@ -315,11 +317,15 @@ def add_payment(request, pk):
 
 @login_required
 @require_permission("financial.change_journalentry")
+@require_POST
 def post_payment(request, payment_id):
     """
     ترحيل دفعة مشتريات - إنشاء القيود المحاسبية
     """
-    payment = get_object_or_404(PurchasePayment, pk=payment_id)
+    payment = get_object_or_404(
+        PurchasePayment.objects.filter(purchase__in=DataScopingService.get_scoped_purchases(request.user)),
+        pk=payment_id,
+    )
 
     # التحقق من أن الدفعة مسودة
     if payment.status != "draft":
@@ -384,11 +390,15 @@ def post_payment(request, payment_id):
 
 @login_required
 @require_permission("financial.change_journalentry")
+@require_POST
 def unpost_payment(request, payment_id):
     """
     إلغاء ترحيل دفعة مشتريات
     """
-    payment = get_object_or_404(PurchasePayment, pk=payment_id)
+    payment = get_object_or_404(
+        PurchasePayment.objects.filter(purchase__in=DataScopingService.get_scoped_purchases(request.user)),
+        pk=payment_id,
+    )
 
     if not payment.is_posted:
         messages.warning(request, "هذه الدفعة غير مرحلة")
@@ -517,11 +527,15 @@ def edit_payment(request, payment_id):
 
 @login_required
 @require_permission("financial.change_journalentry")
+@require_POST
 def unpost_payment_only(request, payment_id):
     """
     إلغاء ترحيل الدفعة فقط (بدون تعديل)
     """
-    payment = get_object_or_404(PurchasePayment, pk=payment_id)
+    payment = get_object_or_404(
+        PurchasePayment.objects.filter(purchase__in=DataScopingService.get_scoped_purchases(request.user)),
+        pk=payment_id,
+    )
 
     # استيراد خدمة التعديل
     try:

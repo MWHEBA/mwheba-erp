@@ -1,0 +1,20 @@
+{
+    "device_ip": "192.168.1.201",
+    "device_port": 4370,
+    "server_url": "https://your-erp-domain.example.com",
+    "agent_code": "ZKTeco",
+    "agent_secret": "",
+    "sync_interval": 5,
+    "auto_discover_ip": false,
+    "allow_insecure_http": false,
+    "comments": {
+        "device_ip": "IP address of ZKTeco device in local network",
+        "device_port": "Port number (default: 4370)",
+        "server_url": "Your production server URL using https:// (without trailing slash)",
+        "agent_code": "Unique code for this agent (registered on server)",
+        "agent_secret": "Leave empty and set BRIDGE_AGENT_SECRET environment variable in production",
+        "sync_interval": "Sync interval in minutes (default: 5)",
+        "auto_discover_ip": "Disabled by default for security; set true only on trusted LAN",
+        "allow_insecure_http": "Keep false in production; only set true for local testing"
+    }
+}

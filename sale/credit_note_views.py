@@ -4,9 +4,11 @@ import logging
 from decimal import Decimal
 from django.shortcuts import render, redirect, get_object_or_404
 from django.contrib.auth.decorators import login_required
+from django.views.decorators.http import require_POST
 from django.contrib import messages
 from django.urls import reverse
 from django.utils import timezone
+from django.utils.html import format_html
 from django.utils.translation import gettext_lazy as _
 from django.core.paginator import Paginator
 from django.contrib.contenttypes.models import ContentType
@@ -88,9 +90,9 @@ def credit_note_list(request):
         else:
             status_badge = '<span class="badge bg-secondary">مسودة</span>'
 
-        cn_num_html = f'<a href="/sales/credit-notes/{cn.id}/" class="text-primary fw-bold">{cn.credit_note_number}</a>'
-        sale_num_html = f'<a href="/sales/{cn.sale.id}/" class="text-primary">{cn.sale.number}</a>' if cn.sale else '-'
-        actions_html = f'<a href="/sales/credit-notes/{cn.id}/" class="btn btn-sm btn-outline-primary" title="عرض"><i class="fas fa-eye"></i></a>'
+        cn_num_html = format_html('<a href="/sales/credit-notes/{}/" class="text-primary fw-bold">{}</a>', cn.id, cn.credit_note_number)
+        sale_num_html = format_html('<a href="/sales/{}/" class="text-primary">{}</a>', cn.sale.id, cn.sale.number) if cn.sale else '-'
+        actions_html = format_html('<a href="/sales/credit-notes/{}/" class="btn btn-sm btn-outline-primary" title="عرض"><i class="fas fa-eye"></i></a>', cn.id)
 
         credit_notes_data.append({
             'id': cn.id,
@@ -289,6 +291,7 @@ def credit_note_detail(request, pk):
 
 @login_required
 @require_permission("sale.approve_creditnote")
+@require_POST
 def credit_note_post(request, pk):
     """
     ترحيل الإشعار الدائن للحسابات العامة وأستاذ العملاء الفرعي

@@ -79,13 +79,14 @@ class PricingSecurityValidator:
             customer=customer,
         )
 
-        # 2. حوكمة الخصم الإجمالي للفاتورة
+        # 2. حوكمة الخصم الإجمالي للفاتورة (شاملةً خصومات البنود لمنع التحايل)
         cls._validate_discount_cap(
             user=user,
             discount=discount,
             discount_type=discount_type,
             subtotal=subtotal,
             is_admin=is_admin_or_super,
+            items_data=items_data,
         )
 
         # 3. حوكمة السقف الائتماني للعميل عند البيع الآجل
@@ -213,25 +214,44 @@ class PricingSecurityValidator:
                 )
 
     @classmethod
-    def _validate_discount_cap(cls, user, discount, discount_type, subtotal, is_admin):
+    def _validate_discount_cap(cls, user, discount, discount_type, subtotal, is_admin, items_data=None):
         """
-        حوكمة الخصم الإجمالي ومنع الالتفاف على الأسعار بالخصومات غير المصرح بها
+        حوكمة الخصم الإجمالي وخصومات البنود ومنع الالتفاف على الأسعار بالخصومات غير المصرح بها
         """
+        # التحقق دائماً من صحة خصومات البنود (حتى للمشرفين لمنع القيم السالبة أو المتجاوزة لإجمالي البند)
+        line_discounts_total = Decimal("0.00")
+        gross_items_subtotal = Decimal("0.00")
+        for it in (items_data or []):
+            q = Decimal(str(it.get("quantity", 0) or 0))
+            p = Decimal(str(it.get("unit_price", 0) or 0))
+            d = Decimal(str(it.get("discount", 0) or 0))
+            line_gross = q * p
+            if d < Decimal("0.00") or (line_gross >= Decimal("0.00") and d > line_gross):
+                raise ValidationError(_("خصم البند لا يمكن أن يكون سالباً أو أكبر من إجمالي البند."))
+            line_discounts_total += d
+            gross_items_subtotal += line_gross
+
         if is_admin or user.has_perm("sale.apply_special_discount") or user.has_perm("sale.override_max_discount"):
             return
 
         discount_val = Decimal(str(discount or 0))
-        if discount_val <= Decimal("0.00"):
+        if discount_val <= Decimal("0.00") and line_discounts_total <= Decimal("0.00"):
             return
 
-        subtotal_val = Decimal(str(subtotal or 0))
+        subtotal_val = gross_items_subtotal if gross_items_subtotal > Decimal("0.00") else Decimal(str(subtotal or 0))
+        net_after_lines = max(Decimal("0.00"), subtotal_val - line_discounts_total)
         if discount_type == "percentage":
+            header_discount_amt = (net_after_lines * discount_val) / Decimal("100.00")
+        else:
+            header_discount_amt = discount_val
+
+        total_discount_amt = line_discounts_total + header_discount_amt
+        if subtotal_val > Decimal("0.00"):
+            disc_percent = (total_discount_amt / subtotal_val) * Decimal("100.00")
+        elif discount_type == "percentage":
             disc_percent = discount_val
         else:
-            if subtotal_val > Decimal("0.00"):
-                disc_percent = (discount_val / subtotal_val) * Decimal("100.00")
-            else:
-                disc_percent = Decimal("0.00")
+            disc_percent = Decimal("0.00")
 
         if disc_percent > cls.MAX_SALES_REP_DISCOUNT_PERCENT:
             raise ValidationError(

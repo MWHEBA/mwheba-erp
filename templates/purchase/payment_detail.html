@@ -433,17 +433,21 @@
                     {% endif %}
                     
                     <!-- أزرار العمليات -->
-                    {% if payment.status == 'draft' %}
-                    <div class="action-buttons">
-                        <a href="{% url 'purchase:post_payment' payment.id %}" 
-                           class="btn btn-success"
-                           onclick="return confirm('هل تريد ترحيل هذه الدفعة؟ سيتم إنشاء القيد المحاسبي.')">
-                            <i class="fas fa-check me-1"></i>ترحيل الدفعة
+                    <div class="action-buttons d-flex flex-wrap gap-2">
+                        {% if payment.status == 'draft' %}
+                        <form method="post" action="{% url 'purchase:post_payment' payment.id %}" class="d-inline" onsubmit="return confirm('هل تريد ترحيل هذه الدفعة؟ سيتم إنشاء القيد المحاسبي.');">
+                            {% csrf_token %}
+                            <button type="submit" class="btn btn-success">
+                                <i class="fas fa-check me-1"></i>ترحيل الدفعة
+                            </button>
+                        </form>
                         {% elif payment.status == 'posted' %}
-                        <a href="{% url 'purchase:unpost_payment' payment.id %}" 
-                           class="btn btn-warning">
-                            <i class="fas fa-undo me-1"></i>إلغاء الترحيل
-                        </a>
+                        <form method="post" action="{% url 'purchase:unpost_payment' payment.id %}" class="d-inline" onsubmit="return confirm('هل تريد إلغاء ترحيل هذه الدفعة؟');">
+                            {% csrf_token %}
+                            <button type="submit" class="btn btn-warning">
+                                <i class="fas fa-undo me-1"></i>إلغاء الترحيل
+                            </button>
+                        </form>
                         {% endif %}
                         
                         <a href="{% url 'purchase:purchase_detail' purchase.pk %}" class="btn btn-outline-secondary">

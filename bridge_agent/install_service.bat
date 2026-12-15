@@ -27,6 +27,7 @@ if not exist "nssm.exe" (
     echo This may take a few moments...
     echo.
     
+    REM SECURITY: Verify SHA-256 of nssm.zip/nssm.exe against the official NSSM checksum before running in production
     REM Download using PowerShell with progress
     powershell -ExecutionPolicy Bypass -Command "try { $ProgressPreference = 'SilentlyContinue'; Invoke-WebRequest -Uri 'https://nssm.cc/ci/nssm-2.24-101-g897c7ad.zip' -OutFile 'nssm.zip' -UseBasicParsing; exit 0 } catch { Write-Host $_.Exception.Message; exit 1 }"
     
@@ -157,7 +158,8 @@ nssm set BiometricBridge Start SERVICE_AUTO_START
 nssm set BiometricBridge AppStdout "%CURRENT_DIR:~0,-1%\service.log"
 nssm set BiometricBridge AppStderr "%CURRENT_DIR:~0,-1%\service_error.log"
 
-REM Set environment to allow network access
+REM Set environment to allow network access (pass BRIDGE_AGENT_SECRET via secure environment)
+REM SECURITY: In production, restrict %CURRENT_DIR% ACLs (icacls) and run under a dedicated low-privilege service account instead of LocalSystem
 nssm set BiometricBridge AppEnvironmentExtra "PYTHONUNBUFFERED=1"
 nssm set BiometricBridge ObjectName LocalSystem
 nssm set BiometricBridge Type SERVICE_WIN32_OWN_PROCESS

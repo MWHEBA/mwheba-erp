@@ -52,7 +52,16 @@ class BiometricBridgeAgent:
         self.device_port = self.config.get('device_port', 4370)
         self.server_url = self.config.get('server_url')
         self.agent_code = self.config.get('agent_code')
-        self.agent_secret = self.config.get('agent_secret')
+        env_secret = os.environ.get('BRIDGE_AGENT_SECRET', '').strip()
+        cfg_secret = (self.config.get('agent_secret') or '').strip()
+        if env_secret:
+            self.agent_secret = env_secret
+        elif cfg_secret:
+            logger.warning("Deprecated: reading agent_secret from config.json; set BRIDGE_AGENT_SECRET env var instead.")
+            self.agent_secret = cfg_secret
+        else:
+            self.agent_secret = ''
+            logger.warning("No BRIDGE_AGENT_SECRET or agent_secret configured.")
         self.sync_interval = self.config.get('sync_interval', 5)  # دقائق
         self.last_sync_time = self.load_last_sync_time()
         
@@ -207,7 +216,17 @@ class BiometricBridgeAgent:
     def send_to_server(self, records):
         """إرسال السجلات للسيرفر (أو heartbeat لو مافيش سجلات)"""
         try:
-            api_url = f"{self.server_url}/hr/api/biometric/bridge-sync/"
+            if not self.agent_secret:
+                logger.error("Refusing to sync: agent_secret / BRIDGE_AGENT_SECRET is not configured.")
+                return False
+
+            server_url = (self.server_url or '').rstrip('/')
+            is_local_http = server_url.startswith('http://127.0.0.1') or server_url.startswith('http://localhost')
+            if server_url.startswith('http://') and not is_local_http and not self.config.get('allow_insecure_http', False):
+                logger.error("Refusing to send Bearer secret over cleartext HTTP to non-localhost server. Use https://.")
+                return False
+
+            api_url = f"{server_url}/hr/api/biometric/bridge-sync/"
             
             payload = {
                 'agent_code': self.agent_code,
@@ -237,7 +256,8 @@ class BiometricBridgeAgent:
                 return True
             else:
                 logger.error(f"✗ Server error: {response.status_code}")
-                logger.error(f"  Response: {response.text}")
+                safe_resp = (response.text or "")[:300].replace('\r', ' ').replace('\n', ' ')
+                logger.error(f"  Response: {safe_resp}")
                 return False
                 
         except Exception as e:
@@ -289,11 +309,7 @@ class BiometricBridgeAgent:
                 discovered_ip = self.discover_device_ip()
                 if discovered_ip:
                     self.device_ip = discovered_ip
-                    logger.info(f"Updated device IP to: {discovered_ip}")
-                    # حفظ في الإعدادات
-                    self.config['device_ip'] = discovered_ip
-                    with open(CONFIG_FILE, 'w', encoding='utf-8') as f:
-                        json.dump(self.config, f, indent=4, ensure_ascii=False)
+                    logger.info(f"Updated device IP in memory to: {discovered_ip} (config.json not overwritten automatically)")
                 else:
                     logger.error("Auto-discovery failed. Exiting...")
                     return
