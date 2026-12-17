@@ -421,10 +421,13 @@
                             </span>
                             {% endif %}
                         {% else %}
-                            <a href="{% url 'hr:calculate_single_payroll' employee.id %}?month={{ current_month|date:'Y-m' }}" 
-                               class="btn btn-primary" style="padding: 0.5rem 1rem; font-size: 0.8125rem;">
-                                <span>حساب الراتب</span>
-                            </a>
+                            <form method="post" action="{% url 'hr:calculate_single_payroll' employee.id %}" class="d-inline">
+                                {% csrf_token %}
+                                <input type="hidden" name="month" value="{{ current_month|date:'Y-m' }}">
+                                <button type="submit" class="btn btn-primary" style="padding: 0.5rem 1rem; font-size: 0.8125rem;">
+                                    <span>حساب الراتب</span>
+                                </button>
+                            </form>
                         {% endif %}
                     {% else %}
                         <a href="{% url 'hr:contract_form' %}?employee={{ employee.id }}" 

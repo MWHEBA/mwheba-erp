@@ -3,10 +3,11 @@ Views إدارة الموظفين
 """
 from decimal import Decimal
 from .base_imports import *
+from django.utils.html import escapejs
 from django.utils.translation import gettext as _
 from ..models import Employee, Department, JobTitle, Shift, Contract, BiometricLog, BiometricUserMapping, WorkLocation
 from ..forms.employee_forms import EmployeeForm
-from ..decorators import hr_manager_required, _is_hr_manager, require_hr
+from ..decorators import hr_manager_required, _is_hr_manager, require_hr, can_view_salaries
 from users.decorators import require_permission
 from django.core.paginator import Paginator
 from django.views.decorators.http import require_POST
@@ -63,8 +64,8 @@ def employee_list(request):
     
     # الفلترة حسب القسم
     department = request.GET.get('department', '')
-    if department:
-        employees = employees.filter(department_id=department)
+    if department and department.isdigit():
+        employees = employees.filter(department_id=int(department))
     
     # الفلترة حسب الحالة - افتراضياً يُخفى منتهو الخدمة إلا لو فُلتر عليهم صراحةً
     status = request.GET.get('status', '')
@@ -75,8 +76,8 @@ def employee_list(request):
     
     # الفلترة حسب المسمى الوظيفي
     job_title = request.GET.get('job_title', '')
-    if job_title:
-        employees = employees.filter(job_title_id=job_title)
+    if job_title and job_title.isdigit():
+        employees = employees.filter(job_title_id=int(job_title))
         
     # الفلترة حسب التأمينات
     insurance_status = request.GET.get('insurance_status', '')
@@ -208,7 +209,7 @@ def employee_list(request):
         else:
             if can_edit:
                 employee.actions.append(
-                    {'onclick': f'reinstateEmployee({employee.pk}, "{employee.get_full_name_ar()}")', 'icon': 'fas fa-undo', 'label': 'إعادة للخدمة', 'class': 'btn-outline-success btn-sm'}
+                    {'onclick': f'reinstateEmployee({employee.pk}, "{escapejs(employee.get_full_name_ar())}")', 'icon': 'fas fa-undo', 'label': 'إعادة للخدمة', 'class': 'btn-outline-success btn-sm'}
                 )
     
     context = {
@@ -418,7 +419,7 @@ def employee_detail(request, pk):
                 ] if employee.status != 'terminated' else [
                     *(
                         [{
-                            'onclick': f'reinstateEmployee({employee.pk}, "{employee.get_full_name_ar()}")',
+                            'onclick': f'reinstateEmployee({employee.pk}, "{escapejs(employee.get_full_name_ar())}")',
                             'icon': 'fa-undo',
                             'text': 'إعادة للخدمة',
                             'class': 'btn-success',
@@ -559,6 +560,7 @@ def employee_form(request, pk=None):
 
 
 @login_required
+@can_view_salaries
 @require_POST
 def check_component_code(request, employee_id):
     """التحقق من وجود كود البند للموظف"""
@@ -588,8 +590,9 @@ def check_component_code(request, employee_id):
         else:
             return JsonResponse({'exists': False})
             
-    except Exception as e:
-        return JsonResponse({'error': str(e)}, status=400)
+    except Exception:
+        logging.getLogger(__name__).exception("خطأ أثناء فحص كود بند الراتب للموظف %s", employee_id)
+        return JsonResponse({'error': 'حدث خطأ أثناء التحقق من الكود'}, status=400)
 
 
 @login_required
@@ -614,6 +617,7 @@ def employee_reinstate(request, pk):
 
 
 @login_required
+@require_hr
 def employee_export(request):
     """تصدير الموظفين إلى CSV أو Excel"""
     from .employee_import import export_employees
@@ -636,8 +640,8 @@ def employee_export(request):
         )
     
     department = request.GET.get('department', '')
-    if department:
-        employees = employees.filter(department_id=department)
+    if department and department.isdigit():
+        employees = employees.filter(department_id=int(department))
     
     status = request.GET.get('status', '')
     if status:
@@ -646,7 +650,7 @@ def employee_export(request):
         employees = employees.exclude(status='terminated')
 
     job_title = request.GET.get('job_title', '')
-    if job_title:
-        employees = employees.filter(job_title_id=job_title)
+    if job_title and job_title.isdigit():
+        employees = employees.filter(job_title_id=int(job_title))
 
     return export_employees(employees, export_format)

@@ -59,13 +59,13 @@ class TransferVoucherListView(UnifiedPaginationMixin, LoginRequiredMixin, Permis
         
         # فلترة حسب المخزن المصدر
         from_warehouse_id = self.request.GET.get('from_warehouse')
-        if from_warehouse_id:
-            queryset = queryset.filter(warehouse_id=from_warehouse_id)
+        if from_warehouse_id and str(from_warehouse_id).isdigit():
+            queryset = queryset.filter(warehouse_id=int(from_warehouse_id))
         
         # فلترة حسب المخزن الهدف
         to_warehouse_id = self.request.GET.get('to_warehouse')
-        if to_warehouse_id:
-            queryset = queryset.filter(reference_movement__warehouse_id=to_warehouse_id)
+        if to_warehouse_id and str(to_warehouse_id).isdigit():
+            queryset = queryset.filter(reference_movement__warehouse_id=int(to_warehouse_id))
         
         # فلترة حسب الحالة
         status = self.request.GET.get('status')
@@ -281,9 +281,12 @@ class TransferVoucherDetailView(LoginRequiredMixin, PermissionRequiredMixin, Det
     permission_required = 'product.view_inventorymovement'
     
     def get_queryset(self):
+        managed_warehouses = DataScopingService.get_managed_warehouses(self.request.user)
         return InventoryMovement.objects.filter(
             movement_type='transfer_out',
             document_type='transfer'
+        ).filter(
+            Q(warehouse__in=managed_warehouses) | Q(reference_movement__warehouse__in=managed_warehouses)
         ).select_related('reference_movement')
     
     def get_context_data(self, **kwargs):
@@ -345,6 +348,17 @@ class TransferVoucherApproveView(LoginRequiredMixin, PermissionRequiredMixin, Vi
             movement_type='transfer_out',
             document_type='transfer'
         )
+        managed_warehouses = DataScopingService.get_managed_warehouses(request.user)
+        dest_wh_id = voucher.reference_movement.warehouse_id if voucher.reference_movement else None
+        if not (
+            managed_warehouses.filter(pk=voucher.warehouse_id).exists()
+            or (dest_wh_id and managed_warehouses.filter(pk=dest_wh_id).exists())
+        ):
+            msg = 'غير مصرح لك باعتماد إذن تحويل لمخزن غير مسند إليك'
+            if is_ajax:
+                return JsonResponse({'success': False, 'message': msg}, status=403)
+            messages.error(request, msg)
+            return redirect('product:transfer_voucher_detail', pk=pk)
         
         if voucher.is_approved:
             if is_ajax:
@@ -400,6 +414,13 @@ class TransferVoucherDeleteView(LoginRequiredMixin, PermissionRequiredMixin, Vie
             movement_type='transfer_out',
             document_type='transfer'
         )
+        managed_warehouses = DataScopingService.get_managed_warehouses(request.user)
+        if not managed_warehouses.filter(pk=voucher.warehouse_id).exists():
+            msg = 'غير مصرح لك بحذف إذن تحويل لمخزن غير مسند إليك'
+            if is_ajax:
+                return JsonResponse({'success': False, 'message': msg}, status=403)
+            messages.error(request, msg)
+            return redirect('product:transfer_voucher_detail', pk=pk)
 
         if voucher.is_approved:
             msg = 'لا يمكن حذف إذن تحويل معتمد'

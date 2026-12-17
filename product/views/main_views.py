@@ -1,5 +1,6 @@
 # -*- coding: utf-8 -*-
-from decimal import Decimal
+import re
+from decimal import Decimal, InvalidOperation
 from django.shortcuts import render, get_object_or_404, redirect
 from django.contrib.auth.decorators import login_required
 from users.decorators import require_permission
@@ -8,11 +9,58 @@ from django.http import JsonResponse, HttpResponse, Http404
 from django.db.models import Q, Sum, Count, F, Prefetch
 from django.core.paginator import Paginator, PageNotAnInteger, EmptyPage
 from django.template.loader import render_to_string
+from django.utils.html import format_html
 from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_POST
 from django.conf import settings
 from django.db import transaction, models
-from django.core.exceptions import ValidationError
+from django.core.exceptions import ValidationError, PermissionDenied
+
+
+def _sanitize_csv_cell(value):
+    """منع حقن معادلات Excel/CSV (Formula Injection) في الخلايا النصية."""
+    if value is None:
+        return ""
+    text = str(value)
+    if text and text[0] in ("=", "+", "-", "@", "\t", "\r", "\n"):
+        return f"'{text}"
+    return text
+
+
+def _has_any_perm(user, perms):
+    """التحقق من امتلاك المستخدم لأي صلاحية من القائمة المطلوبة."""
+    if not user or not user.is_authenticated:
+        return False
+    if user.is_superuser or getattr(user, 'is_admin', False):
+        return True
+    return any(user.has_perm(perm) for perm in perms)
+
+
+def _can_view_cost_data(user):
+    """التحقق من صلاحية الاطلاع على أسعار التكلفة والموردين."""
+    return (
+        _has_any_perm(
+            user,
+            (
+                'purchase.view_purchase',
+                'purchase.add_purchase',
+                'purchase.change_purchase',
+                'printing_pricing.view_cost_breakdown',
+            ),
+        )
+        or getattr(user, 'is_financial_manager', False)
+    )
+
+
+def _validate_uploaded_image(image_file):
+    """التحقق من صيغة وحجم الصورة المرفوعة (بحد أقصى 5 ميجابايت)."""
+    allowed_exts = ('.jpg', '.jpeg', '.png', '.webp')
+    filename = (getattr(image_file, 'name', '') or '').lower()
+    if not filename.endswith(allowed_exts):
+        return 'صيغة الصورة غير مدعومة (المسموح: JPG, PNG, WEBP)'
+    if getattr(image_file, 'size', 0) > 5 * 1024 * 1024:
+        return 'حجم الصورة يتجاوز الحد الأقصى (5 ميجابايت)'
+    return None
 from ..models import (
     Product,
     Category,
@@ -163,7 +211,6 @@ def get_product_purchase_statistics(product):
 logger = logging.getLogger(__name__)
 
 
-@login_required
 def _calculate_bundle_stock_from_prefetch(bundle_product):
     """
     حساب مخزون المنتج المجمع من الـ prefetched data بدون queries إضافية
@@ -345,10 +392,13 @@ def product_list(request):
             for product in page:
                 if product.is_bundle:
                     components_count = product.components_count
-                    product_type_html = f'<span class="badge bg-info" title="منتج مجمع يحتوي على {components_count} مكون"><i class="fas fa-boxes me-1"></i>مجمع</span>'
+                    product_type_html = format_html(
+                        '<span class="badge bg-info" title="منتج مجمع يحتوي على {} مكون"><i class="fas fa-boxes me-1"></i>مجمع</span>',
+                        components_count,
+                    )
                     detail_url = reverse("product:bundle_detail", args=[product.pk])
                 else:
-                    product_type_html = '<span class="badge bg-secondary"><i class="fas fa-box me-1"></i>عادي</span>'
+                    product_type_html = format_html('<span class="badge bg-secondary"><i class="fas fa-box me-1"></i>عادي</span>')
                     detail_url = reverse("product:product_detail", args=[product.pk])
 
                 primary_image = None
@@ -362,13 +412,26 @@ def product_list(request):
                         break
 
                 image_html = (
-                    f'<img src="{primary_image.image.url}" alt="{product.name}" style="width:50px;height:50px;object-fit:cover;border-radius:8px;border:1px solid #dee2e6;">'
+                    format_html(
+                        '<img src="{}" alt="{}" style="width:50px;height:50px;object-fit:cover;border-radius:8px;border:1px solid #dee2e6;">',
+                        primary_image.image.url,
+                        product.name,
+                    )
                     if primary_image else
-                    '<div style="width:50px;height:50px;background:#f8f9fa;border-radius:8px;border:1px solid #dee2e6;display:flex;align-items:center;justify-content:center;margin:auto;"><i class="fas fa-image text-muted"></i></div>'
+                    format_html('<div style="width:50px;height:50px;background:#f8f9fa;border-radius:8px;border:1px solid #dee2e6;display:flex;align-items:center;justify-content:center;margin:auto;"><i class="fas fa-image text-muted"></i></div>')
                 )
-                sku_html = f'<div style="font-size:0.75rem;color:var(--text-muted);"><i class="fas fa-barcode me-1" style="font-size:0.7rem;"></i>{product.sku}</div>' if product.sku else ''
-                name_html = f'<div style="font-weight:500;">{product.name}</div>{sku_html}'
-                category_html = f'<span class="badge bg-light text-dark">{product.category.name}</span>' if product.category else '-'
+                sku_html = (
+                    format_html(
+                        '<div style="font-size:0.75rem;color:var(--text-muted);"><i class="fas fa-barcode me-1" style="font-size:0.7rem;"></i>{}</div>',
+                        product.sku,
+                    )
+                    if product.sku else ''
+                )
+                name_html = format_html('<div style="font-weight:500;">{}</div>{}', product.name, sku_html)
+                category_html = (
+                    format_html('<span class="badge bg-light text-dark">{}</span>', product.category.name)
+                    if product.category else '-'
+                )
                 
                 # حساب السعر الأساسي والسعر شامل الضريبة
                 base_price = product.selling_price or Decimal('0.00')
@@ -385,28 +448,39 @@ def product_list(request):
                             f_price = cp.indicative_selling_price
                             break
                     if f_price is not None:
-                        foreign_badge = f'<div class="mb-1"><span class="badge bg-light text-primary border border-primary-subtle" title="سعر التسعير المرجعي"><i class="fas fa-coins me-1"></i>{p_symbol} {smart_float(f_price)}</span></div>'
+                        foreign_badge = format_html(
+                            '<div class="mb-1"><span class="badge bg-light text-primary border border-primary-subtle" title="سعر التسعير المرجعي"><i class="fas fa-coins me-1"></i>{} {}</span></div>',
+                            p_symbol,
+                            smart_float(f_price),
+                        )
                     else:
-                        foreign_badge = f'<div class="mb-1"><span class="badge bg-light text-primary border border-primary-subtle">{p_code}</span></div>'
+                        foreign_badge = format_html(
+                            '<div class="mb-1"><span class="badge bg-light text-primary border border-primary-subtle">{}</span></div>',
+                            p_code,
+                        )
 
                 if tax_rate > Decimal('0.00'):
                     tax_amount = (base_price * tax_rate) / Decimal('100.00')
                     gross_price = base_price + tax_amount
                     tax_rate_str = smart_float(tax_rate)
-                    price_html = (
-                        f'{foreign_badge}'
-                        f'<div style="font-weight:600;">{currency_format(base_price)} <small class="text-muted">ج.م</small></div>'
-                        f'<div style="font-size:0.75rem;color:var(--text-muted);margin-top:2px;">'
-                        f'شامل الضريبة ({tax_rate_str}%): <strong style="color:var(--success, #059669);">{currency_format(gross_price)} ج.م</strong>'
-                        f'</div>'
+                    price_html = format_html(
+                        '{}<div style="font-weight:600;">{} <small class="text-muted">ج.م</small></div>'
+                        '<div style="font-size:0.75rem;color:var(--text-muted);margin-top:2px;">'
+                        'شامل الضريبة ({}%): <strong style="color:var(--success, #059669);">{} ج.م</strong>'
+                        '</div>',
+                        foreign_badge,
+                        currency_format(base_price),
+                        tax_rate_str,
+                        currency_format(gross_price),
                     )
                 else:
-                    price_html = (
-                        f'{foreign_badge}'
-                        f'<div style="font-weight:600;">{currency_format(base_price)} <small class="text-muted">ج.م</small></div>'
-                        f'<div style="font-size:0.75rem;color:var(--text-muted);margin-top:2px;">'
-                        f'<span class="text-muted"><i class="fas fa-ban me-1" style="font-size:0.7rem;"></i>معفى (0%)</span>'
-                        f'</div>'
+                    price_html = format_html(
+                        '{}<div style="font-weight:600;">{} <small class="text-muted">ج.م</small></div>'
+                        '<div style="font-size:0.75rem;color:var(--text-muted);margin-top:2px;">'
+                        '<span class="text-muted"><i class="fas fa-ban me-1" style="font-size:0.7rem;"></i>معفى (0%)</span>'
+                        '</div>',
+                        foreign_badge,
+                        currency_format(base_price),
                     )
 
                 stock_val = product.total_stock or 0
@@ -414,18 +488,18 @@ def product_list(request):
                     stock_val = _calculate_bundle_stock_from_prefetch(product)
 
                 if stock_val <= 0:
-                    stock_html = '<span class="badge bg-secondary-subtle text-secondary border border-secondary opacity-50 fw-bold"><i class="fas fa-boxes me-1"></i>0</span>'
+                    stock_html = format_html('<span class="badge bg-secondary-subtle text-secondary border border-secondary opacity-50 fw-bold"><i class="fas fa-boxes me-1"></i>0</span>')
                 elif stock_val <= (product.min_stock or 0):
-                    stock_html = f'<span class="badge bg-warning text-dark">{stock_val}</span>'
+                    stock_html = format_html('<span class="badge bg-warning text-dark">{}</span>', stock_val)
                 else:
-                    stock_html = f'<span class="badge bg-success">{stock_val}</span>'
+                    stock_html = format_html('<span class="badge bg-success">{}</span>', stock_val)
 
                 rows.append({
                     "id": product.id,
-                    "bulk_checkbox": f'<input type="checkbox" class="row-checkbox" value="{product.id}">',
+                    "bulk_checkbox": format_html('<input type="checkbox" class="row-checkbox" value="{}">', product.id),
                     "image": image_html,
                     "name_with_sku": name_html,
-                    "product_type": f'<span>{product_type_html}</span>',
+                    "product_type": format_html('<span>{}</span>', product_type_html),
                     "category": category_html,
                     "sale_price": price_html,
                     "current_stock": stock_html,
@@ -646,7 +720,7 @@ def product_bulk_edit(request):
             if field in ('selling_price', 'cost_price'):
                 try:
                     decimal_value = Decimal(value)
-                    if decimal_value < 0:
+                    if not decimal_value.is_finite() or decimal_value < 0:
                         return JsonResponse({'success': False, 'error': 'القيمة يجب أن تكون موجبة'}, status=400)
                 except Exception:
                     return JsonResponse({'success': False, 'error': 'قيمة السعر غير صحيحة'}, status=400)
@@ -937,13 +1011,26 @@ def service_list(request):
         for service in page_obj:
             detail_url = reverse("product:product_detail", args=[service.pk])
             image_html = (
-                f'<img src="{service.primary_image.image.url}" alt="{service.name}" style="width:40px;height:40px;object-fit:cover;border-radius:6px;">'
+                format_html(
+                    '<img src="{}" alt="{}" style="width:40px;height:40px;object-fit:cover;border-radius:6px;">',
+                    service.primary_image.image.url,
+                    service.name,
+                )
                 if hasattr(service, 'primary_image') and service.primary_image else
-                '<div style="width:40px;height:40px;background:#f8f9fa;border-radius:6px;border:1px solid #dee2e6;display:flex;align-items:center;justify-content:center;margin:auto;"><i class="fas fa-concierge-bell text-muted"></i></div>'
+                format_html('<div style="width:40px;height:40px;background:#f8f9fa;border-radius:6px;border:1px solid #dee2e6;display:flex;align-items:center;justify-content:center;margin:auto;"><i class="fas fa-concierge-bell text-muted"></i></div>')
             )
-            sku_html = f'<div style="font-size:0.75rem;color:var(--text-muted);"><i class="fas fa-hashtag me-1"></i>{service.sku}</div>' if service.sku else ''
-            name_html = f'<div style="font-weight:500;">{service.name}</div>{sku_html}'
-            category_html = f'<span class="badge bg-light text-dark">{service.category.name}</span>' if service.category else '-'
+            sku_html = (
+                format_html(
+                    '<div style="font-size:0.75rem;color:var(--text-muted);"><i class="fas fa-hashtag me-1"></i>{}</div>',
+                    service.sku,
+                )
+                if service.sku else ''
+            )
+            name_html = format_html('<div style="font-weight:500;">{}</div>{}', service.name, sku_html)
+            category_html = (
+                format_html('<span class="badge bg-light text-dark">{}</span>', service.category.name)
+                if service.category else '-'
+            )
             
             # حساب السعر الأساسي والشامل للخدمة
             if can_view_selling_price:
@@ -961,32 +1048,47 @@ def service_list(request):
                             f_price = cp.indicative_selling_price
                             break
                     if f_price is not None:
-                        foreign_badge = f'<div class="mb-1"><span class="badge bg-light text-primary border border-primary-subtle" title="سعر التسعير المرجعي"><i class="fas fa-coins me-1"></i>{p_symbol} {smart_float(f_price)}</span></div>'
+                        foreign_badge = format_html(
+                            '<div class="mb-1"><span class="badge bg-light text-primary border border-primary-subtle" title="سعر التسعير المرجعي"><i class="fas fa-coins me-1"></i>{} {}</span></div>',
+                            p_symbol,
+                            smart_float(f_price),
+                        )
                     else:
-                        foreign_badge = f'<div class="mb-1"><span class="badge bg-light text-primary border border-primary-subtle">{p_code}</span></div>'
+                        foreign_badge = format_html(
+                            '<div class="mb-1"><span class="badge bg-light text-primary border border-primary-subtle">{}</span></div>',
+                            p_code,
+                        )
 
                 if tax_rate > Decimal('0.00'):
                     tax_amount = (base_price * tax_rate) / Decimal('100.00')
                     gross_price = base_price + tax_amount
                     tax_rate_str = smart_float(tax_rate)
-                    price_html = (
-                        f'{foreign_badge}'
-                        f'<div style="font-weight:600;">{currency_format(base_price)} <small class="text-muted">ج.م</small></div>'
-                        f'<div style="font-size:0.75rem;color:var(--text-muted);margin-top:2px;">'
-                        f'شامل الضريبة ({tax_rate_str}%): <strong style="color:var(--success, #059669);">{currency_format(gross_price)} ج.م</strong>'
-                        f'</div>'
+                    price_html = format_html(
+                        '{}<div style="font-weight:600;">{} <small class="text-muted">ج.م</small></div>'
+                        '<div style="font-size:0.75rem;color:var(--text-muted);margin-top:2px;">'
+                        'شامل الضريبة ({}%): <strong style="color:var(--success, #059669);">{} ج.م</strong>'
+                        '</div>',
+                        foreign_badge,
+                        currency_format(base_price),
+                        tax_rate_str,
+                        currency_format(gross_price),
                     )
                 else:
-                    price_html = (
-                        f'{foreign_badge}'
-                        f'<div style="font-weight:600;">{currency_format(base_price)} <small class="text-muted">ج.م</small></div>'
-                        f'<div style="font-size:0.75rem;color:var(--text-muted);margin-top:2px;">'
-                        f'<span class="text-muted"><i class="fas fa-ban me-1" style="font-size:0.7rem;"></i>معفى (0%)</span>'
-                        f'</div>'
+                    price_html = format_html(
+                        '{}<div style="font-weight:600;">{} <small class="text-muted">ج.م</small></div>'
+                        '<div style="font-size:0.75rem;color:var(--text-muted);margin-top:2px;">'
+                        '<span class="text-muted"><i class="fas fa-ban me-1" style="font-size:0.7rem;"></i>معفى (0%)</span>'
+                        '</div>',
+                        foreign_badge,
+                        currency_format(base_price),
                     )
             else:
-                price_html = '<span class="text-muted">---</span>'
-            status_html = '<span class="badge bg-success">نشط</span>' if service.is_active else '<span class="badge bg-danger">غير نشط</span>'
+                price_html = format_html('<span class="text-muted">---</span>')
+            status_html = (
+                format_html('<span class="badge bg-success">نشط</span>')
+                if service.is_active
+                else format_html('<span class="badge bg-danger">غير نشط</span>')
+            )
 
             row_data = {
                 "id": service.pk,
@@ -1265,29 +1367,43 @@ def product_edit(request, pk):
     return render(request, "product/product_form.html", context)
 
 
-@login_required
+@require_permission("product.view_product")
 def product_detail(request, pk):
     """
     عرض تفاصيل المنتج
     """
+    from users.services.data_scoping_service import DataScopingService
+
     product = get_object_or_404(
         Product.objects.select_related("category", "unit", "default_supplier"),
         pk=pk,
     )
 
-    # الحصول على المخزون الحالي للمنتج في كل مخزن
-    stock_items = Stock.objects.filter(product=product).select_related("warehouse")
+    managed_warehouses = DataScopingService.get_managed_warehouses(request.user)
+
+    # الحصول على المخزون الحالي للمنتج في المخازن المصرح بها فقط
+    stock_items = Stock.objects.filter(
+        product=product, warehouse__in=managed_warehouses
+    ).select_related("warehouse")
 
     # آخر حركات المخزون الموحدة
     from product.models.inventory_movement import InventoryMovement
     stock_mvms = list(
-        StockMovement.objects.filter(product=product)
+        StockMovement.objects.filter(
+            Q(warehouse__in=managed_warehouses)
+            | Q(destination_warehouse__in=managed_warehouses),
+            product=product,
+        )
         .exclude(reference_number__in=InventoryMovement.objects.filter(product=product).values_list('movement_number', flat=True))
         .select_related("warehouse", "destination_warehouse", "created_by")
         .order_by("-timestamp")[:10]
     )
     inv_mvms = list(
-        InventoryMovement.objects.filter(product=product, is_approved=True)
+        InventoryMovement.objects.filter(
+            product=product,
+            warehouse__in=managed_warehouses,
+            is_approved=True,
+        )
         .select_related("warehouse", "created_by")
         .order_by("-movement_date")[:10]
     )
@@ -1362,7 +1478,7 @@ def product_detail(request, pk):
         
         # بيانات الهيدر
         "page_title": product.name,
-        "page_subtitle": f'{product.sku} • {product.category.name}' if product.category else f'{product.sku}',
+        "page_subtitle": format_html("{} • {}", product.sku, product.category.name) if product.category else format_html("{}", product.sku),
         "page_icon": "fas fa-box",
     }
 
@@ -1435,6 +1551,7 @@ def product_detail(request, pk):
 
 
 @login_required
+@require_permission("product.change_product")
 @require_POST
 def product_reactivate(request, pk):
     """
@@ -1452,6 +1569,7 @@ def product_reactivate(request, pk):
 
 
 @login_required
+@require_permission("product.change_product")
 @require_POST
 def update_currency_prices(request, pk):
     """
@@ -1468,6 +1586,13 @@ def update_currency_prices(request, pk):
         selling_price = request.POST.get("selling_price")
         cost_price = request.POST.get("cost_price")
         notes = request.POST.get("notes", "")
+
+        if selling_price and selling_price.strip() and not (
+            _has_any_perm(request.user, ("sale.view_sale", "sale.change_sale", "product.change_product"))
+        ):
+            return JsonResponse({"success": False, "message": "غير مصرح لك بتعديل سعر البيع"}, status=403)
+        if cost_price and cost_price.strip() and not _can_view_cost_data(request.user):
+            return JsonResponse({"success": False, "message": "غير مصرح لك بتعديل سعر التكلفة"}, status=403)
 
         if currency_id:
             currency = get_object_or_404(Currency, pk=currency_id)
@@ -1486,8 +1611,16 @@ def update_currency_prices(request, pk):
             ProductCurrencyPrice.objects.filter(product=product, currency=currency).delete()
             return JsonResponse({"success": True, "message": f"تم حذف السعر المخصص لعملة {currency.code} بنجاح"})
         
-        selling_dec = Decimal(selling_price) if selling_price and selling_price.strip() else None
-        cost_dec = Decimal(cost_price) if cost_price and cost_price.strip() else None
+        try:
+            selling_dec = Decimal(selling_price.strip()) if selling_price and selling_price.strip() else None
+            cost_dec = Decimal(cost_price.strip()) if cost_price and cost_price.strip() else None
+        except (ValueError, InvalidOperation):
+            return JsonResponse({"success": False, "message": "قيمة السعر غير صالحة"}, status=400)
+
+        if selling_dec is not None and (not selling_dec.is_finite() or selling_dec < Decimal("0")):
+            return JsonResponse({"success": False, "message": "سعر البيع يجب أن يكون رقماً موجباً أو صفراً"}, status=400)
+        if cost_dec is not None and (not cost_dec.is_finite() or cost_dec < Decimal("0")):
+            return JsonResponse({"success": False, "message": "سعر التكلفة يجب أن يكون رقماً موجباً أو صفراً"}, status=400)
 
         PricingService.update_currency_price(
             product=product,
@@ -1501,11 +1634,11 @@ def update_currency_prices(request, pk):
     except Exception as e:
         import logging
         logging.getLogger(__name__).error(f"Error updating currency price: {e}", exc_info=True)
-        return JsonResponse({"success": False, "message": f"حدث خطأ أثناء حفظ السعر: {str(e)}"}, status=400)
-
+        return JsonResponse({"success": False, "message": "حدث خطأ أثناء حفظ السعر"}, status=400)
 
 
 @login_required
+@require_permission("product.change_product")
 @require_POST
 def product_image_upload(request, pk):
     """
@@ -1516,9 +1649,12 @@ def product_image_upload(request, pk):
     try:
         # التحقق من وجود ملف الصورة
         if 'image' not in request.FILES:
-            return JsonResponse({'success': False, 'message': 'لم يتم اختيار صورة'})
+            return JsonResponse({'success': False, 'message': 'لم يتم اختيار صورة'}, status=400)
         
         image_file = request.FILES['image']
+        img_err = _validate_uploaded_image(image_file)
+        if img_err:
+            return JsonResponse({'success': False, 'message': img_err}, status=400)
         alt_text = request.POST.get('alt_text', '')
         is_primary = request.POST.get('is_primary') == 'on'
         
@@ -1703,6 +1839,7 @@ def product_delete(request, pk):
 
 
 @login_required
+@require_permission("product.view_product")
 def bundle_detail(request, pk):
     """
     عرض تفاصيل المنتج المجمع مع تفصيل المكونات والمخزون المحسوب
@@ -1795,7 +1932,7 @@ def bundle_detail(request, pk):
             # بيانات الهيدر الموحد
             "title": f"تفاصيل المنتج المجمع: {bundle.name}",
             "page_title": bundle.name,
-            "page_subtitle": f"كود المنتج: {bundle.sku} • {components_count} مكون",
+            "page_subtitle": format_html("كود المنتج: {} • {} مكون", bundle.sku, components_count),
             "page_icon": "fas fa-boxes",
             
         }
@@ -1867,6 +2004,7 @@ def bundle_detail(request, pk):
 
 
 @login_required
+@require_permission("product.view_product")
 def bundle_list(request):
     """
     عرض قائمة المنتجات المجمعة
@@ -1887,8 +2025,8 @@ def bundle_list(request):
 
         # فلتر التصنيف
         category_id = request.GET.get("category")
-        if category_id:
-            bundles = bundles.filter(category_id=category_id)
+        if category_id and str(category_id).isdigit():
+            bundles = bundles.filter(category_id=int(category_id))
 
         # فلتر الحالة
         status = request.GET.get("status")
@@ -2092,7 +2230,7 @@ def bundle_list(request):
 
 
 @login_required
-@login_required
+@require_permission("product.view_category")
 def category_list(request):
     """
     عرض قائمة تصنيفات المنتجات — هيكل شجري واضح
@@ -2165,6 +2303,7 @@ def category_list(request):
 
 
 @login_required
+@require_permission("product.add_category")
 def category_create(request):
     """
     إضافة فئة منتجات جديدة
@@ -2227,6 +2366,7 @@ def category_create(request):
 
 
 @login_required
+@require_permission("product.change_category")
 def category_edit(request, pk):
     """
     تعديل فئة منتجات
@@ -2274,6 +2414,7 @@ def category_edit(request, pk):
 
 
 @login_required
+@require_permission("product.delete_category")
 def category_delete(request, pk):
     """
     حذف فئة منتجات
@@ -2295,6 +2436,7 @@ def category_delete(request, pk):
 
 
 @login_required
+@require_permission("product.view_category")
 def category_detail(request, pk):
     """
     عرض تفاصيل فئة منتجات
@@ -2348,6 +2490,7 @@ def category_detail(request, pk):
 
 
 @login_required
+@require_permission("product.view_unit")
 def unit_list(request):
     """
     عرض قائمة وحدات القياس
@@ -2454,6 +2597,7 @@ def unit_list(request):
 
 
 @login_required
+@require_permission("product.add_unit")
 def unit_create(request):
     """
     إضافة وحدة قياس جديدة
@@ -2524,6 +2668,7 @@ def unit_create(request):
 
 
 @login_required
+@require_permission("product.change_unit")
 def unit_edit(request, pk):
     """
     تعديل وحدة قياس
@@ -2566,6 +2711,7 @@ def unit_edit(request, pk):
 
 
 @login_required
+@require_permission("product.delete_unit")
 def unit_delete(request, pk):
     """
     حذف وحدة قياس
@@ -2587,6 +2733,7 @@ def unit_delete(request, pk):
 
 
 @login_required
+@require_permission("product.view_unit")
 def unit_detail(request, pk):
     """
     عرض تفاصيل وحدة قياس
@@ -2601,7 +2748,7 @@ def unit_detail(request, pk):
         "products": products,
         "title": unit.name,
         "page_title": f"تفاصيل وحدة القياس: {unit.name}",
-        "page_subtitle": f"الرمز: {unit.symbol}",
+        "page_subtitle": format_html("الرمز: {}", unit.symbol),
         "page_icon": "fas fa-balance-scale",
         "header_buttons": [
             {
@@ -2629,6 +2776,7 @@ def unit_detail(request, pk):
 
 
 @login_required
+@require_permission("product.view_warehouse")
 def warehouse_list(request):
     """
     عرض قائمة المخازن
@@ -2760,6 +2908,7 @@ def warehouse_list(request):
 
 
 @login_required
+@require_permission("product.add_warehouse")
 def warehouse_create(request):
     """
     إضافة مخزن جديد
@@ -2800,6 +2949,7 @@ def warehouse_create(request):
 
 
 @login_required
+@require_permission("product.change_warehouse")
 def warehouse_edit(request, pk):
     """
     تعديل مخزن
@@ -2843,6 +2993,7 @@ def warehouse_edit(request, pk):
 
 
 @login_required
+@require_permission("product.change_warehouse")
 def warehouse_toggle_active(request, pk):
     """
     تفعيل أو تعطيل مخزن
@@ -2863,6 +3014,7 @@ def warehouse_toggle_active(request, pk):
 
 
 @login_required
+@require_permission("product.delete_warehouse")
 def warehouse_delete(request, pk):
     """
     حذف أو أرشفة مخزن مع التحقق من الأرصدة وحركات المخزون والفواتير
@@ -2946,6 +3098,7 @@ def warehouse_delete(request, pk):
 
 
 @login_required
+@require_permission("product.view_warehouse")
 def warehouse_detail(request, pk):
     """
     عرض تفاصيل المخزن
@@ -3191,13 +3344,13 @@ def stock_list(request):
 
     # فلترة حسب المخزن
     warehouse_id = request.GET.get("warehouse")
-    if warehouse_id:
-        stocks = stocks.filter(warehouse_id=warehouse_id)
+    if warehouse_id and str(warehouse_id).isdigit():
+        stocks = stocks.filter(warehouse_id=int(warehouse_id))
 
     # فلترة حسب التصنيف
     category_id = request.GET.get("category")
-    if category_id:
-        stocks = stocks.filter(product__category_id=category_id)
+    if category_id and str(category_id).isdigit():
+        stocks = stocks.filter(product__category_id=int(category_id))
 
     # فلترة حسب حالة المخزون
     stock_status = request.GET.get("stock_status", "").strip()
@@ -3300,6 +3453,7 @@ def stock_list(request):
 
 
 @login_required
+@require_permission("product.view_stock")
 def stock_detail(request, pk):
     """
     عرض تفاصيل المخزون
@@ -3340,7 +3494,7 @@ def stock_detail(request, pk):
             "movements": movements_list,
             "title": stock.product.name,
             "page_title": stock.product.name,
-            "page_subtitle": f"المخزن: {stock.warehouse.name}",
+            "page_subtitle": format_html("المخزن: {}", stock.warehouse.name),
             "page_icon": "fas fa-box",
             "header_buttons": [
                 {
@@ -3397,8 +3551,7 @@ def stock_adjust(request, pk):
         or getattr(request.user, 'is_financial_manager', False)
     )
     if not can_adjust:
-        messages.error(request, _("غير مصرح لك بإجراء تسويات الجرد المخزني"))
-        return redirect('product:stock_detail', pk=pk)
+        raise PermissionDenied(_("غير مصرح لك بإجراء تسويات الجرد المخزني"))
 
     try:
         stock = get_object_or_404(Stock, pk=pk)
@@ -3406,43 +3559,43 @@ def stock_adjust(request, pk):
         # عزل المخزن المسند
         from users.services.data_scoping_service import DataScopingService
         managed_warehouses = DataScopingService.get_managed_warehouses(request.user)
-        if managed_warehouses is not None and stock.warehouse not in managed_warehouses:
-            messages.error(request, _("غير مصرح لك بتسوية مخزون في مخزن غير مسند إليك"))
-            return redirect('product:stock_list')
+        if not managed_warehouses.filter(pk=stock.warehouse_id).exists():
+            raise PermissionDenied(_("غير مصرح لك بتسوية مخزون في مخزن غير مسند إليك"))
 
         if request.method == "POST":
             try:
-                new_quantity = Decimal(request.POST.get("quantity", 0))
+                new_quantity = Decimal(str(request.POST.get("quantity", 0)))
                 notes = request.POST.get("notes", "")
                 
                 # التحقق من صحة الكمية
-                if new_quantity < 0:
-                    messages.error(request, "الكمية يجب أن تكون صفر أو أكثر")
+                if not new_quantity.is_finite() or new_quantity < Decimal("0"):
+                    messages.error(request, "الكمية يجب أن تكون رقماً موجباً أو صفراً")
                     return redirect("product:stock_adjust", pk=pk)
                 
-                # حفظ الكمية القديمة
-                old_quantity = stock.quantity
+                with transaction.atomic():
+                    locked_stock = Stock.objects.select_for_update().get(pk=stock.pk)
+                    old_quantity = locked_stock.quantity
 
-                # إنشاء حركة تسوية
-                movement = StockMovement.objects.create(
-                    product=stock.product,
-                    warehouse=stock.warehouse,
-                    movement_type="adjustment",
-                    quantity=new_quantity,
-                    quantity_before=old_quantity,
-                    quantity_after=new_quantity,
-                    notes=notes,
-                    created_by=request.user,
-                )
+                    # إنشاء حركة تسوية
+                    StockMovement.objects.create(
+                        product=locked_stock.product,
+                        warehouse=locked_stock.warehouse,
+                        movement_type="adjustment",
+                        quantity=new_quantity,
+                        quantity_before=old_quantity,
+                        quantity_after=new_quantity,
+                        notes=notes,
+                        created_by=request.user,
+                    )
 
-                # تحديث المخزون
-                stock.quantity = new_quantity
-                stock.save()
+                    # تحديث المخزون
+                    locked_stock.quantity = new_quantity
+                    locked_stock.save()
 
                 messages.success(request, "تم تسوية المخزون بنجاح")
                 return redirect("product:stock_detail", pk=stock.pk)
                 
-            except ValueError as e:
+            except (ValueError, InvalidOperation) as e:
                 logger = logging.getLogger(__name__)
                 logger.error(f"Invalid quantity in stock_adjust for stock {pk}: {str(e)}")
                 messages.error(request, "الكمية المدخلة غير صحيحة")
@@ -3458,7 +3611,7 @@ def stock_adjust(request, pk):
             "stock": stock,
             "title": f"تسوية المخزون: {stock.product.name}",
             "page_title": "تسوية المخزون",
-            "page_subtitle": f"{stock.product.name} - {stock.warehouse.name}",
+            "page_subtitle": format_html("{} - {}", stock.product.name, stock.warehouse.name),
             "page_icon": "fas fa-balance-scale",
             "header_buttons": [
                 {
@@ -3510,6 +3663,8 @@ def stock_movement_list(request):
     1. InventoryMovement (الأذون المعتمدة)
     2. StockMovement (المشتريات والمبيعات والحركات الأخرى)
     """
+    if not _has_any_perm(request.user, ("product.view_inventorymovement", "product.view_stockmovement", "product.view_stock")):
+        raise PermissionDenied(_("غير مصرح لك بعرض حركات المخزون"))
     from product.models.inventory_movement import InventoryMovement
     from django.db.models import Q, Value, CharField, F
     from itertools import chain
@@ -3555,17 +3710,19 @@ def stock_movement_list(request):
 
     # تصفية حسب المخزن
     warehouse_id = request.GET.get("warehouse")
-    if warehouse_id:
+    if warehouse_id and str(warehouse_id).isdigit():
+        wh_id_int = int(warehouse_id)
         stock_movements = stock_movements.filter(
-            Q(warehouse_id=warehouse_id) | Q(destination_warehouse_id=warehouse_id)
+            Q(warehouse_id=wh_id_int) | Q(destination_warehouse_id=wh_id_int)
         )
-        inventory_movements = inventory_movements.filter(warehouse_id=warehouse_id)
+        inventory_movements = inventory_movements.filter(warehouse_id=wh_id_int)
 
     # تصفية حسب المنتج
     product_id = request.GET.get("product")
-    if product_id:
-        stock_movements = stock_movements.filter(product_id=product_id)
-        inventory_movements = inventory_movements.filter(product_id=product_id)
+    if product_id and str(product_id).isdigit():
+        prod_id_int = int(product_id)
+        stock_movements = stock_movements.filter(product_id=prod_id_int)
+        inventory_movements = inventory_movements.filter(product_id=prod_id_int)
 
     # تصفية حسب نوع الحركة
     movement_type = request.GET.get("movement_type")
@@ -3734,10 +3891,24 @@ def stock_movement_create(request):
     """
     إضافة حركة مخزون جديدة
     """
+    if not _has_any_perm(request.user, ("product.add_inventorymovement", "product.add_stockmovement")):
+        raise PermissionDenied(_("غير مصرح لك بإضافة حركات مخزون"))
+
+    from users.services.data_scoping_service import DataScopingService
+    managed_warehouses = DataScopingService.get_managed_warehouses(request.user)
+
     if request.method == "POST":
         form = StockMovementForm(request.POST)
+        if "warehouse" in form.fields:
+            form.fields["warehouse"].queryset = managed_warehouses
         if form.is_valid():
             movement = form.save(commit=False)
+            if not managed_warehouses.filter(pk=movement.warehouse_id).exists():
+                raise PermissionDenied(_("غير مصرح لك بإضافة حركة في هذا المخزن"))
+            qty_dec = Decimal(str(movement.quantity or 0))
+            if not qty_dec.is_finite() or qty_dec <= Decimal("0"):
+                messages.error(request, _("يجب أن تكون الكمية رقماً موجباً أكبر من صفر"))
+                return render(request, "product/stock_movement_form.html", {"form": form, "title": "إضافة حركة مخزون جديدة"})
             movement.created_by = request.user
             # تعيين نوع المستند للحركات اليدوية
             movement.document_type = "other"
@@ -3747,6 +3918,8 @@ def stock_movement_create(request):
             return redirect("product:stock_movement_list")
     else:
         form = StockMovementForm()
+        if "warehouse" in form.fields:
+            form.fields["warehouse"].queryset = managed_warehouses
 
     context = {
         "form": form,
@@ -3761,6 +3934,8 @@ def stock_movement_detail(request, pk):
     """
     عرض تفاصيل حركة المخزون
     """
+    if not _has_any_perm(request.user, ("product.view_inventorymovement", "product.view_stockmovement", "product.view_stock")):
+        raise PermissionDenied(_("غير مصرح لك بعرض تفاصيل حركة المخزون"))
     movement = get_object_or_404(
         StockMovement.objects.select_related(
             "product",
@@ -3799,7 +3974,7 @@ def stock_movement_detail(request, pk):
         "current_stock": current_stock,
         "related_movements": related_movements,
         "page_title": f"تفاصيل حركة المخزون #{movement.reference_number or movement.id}",
-        "page_subtitle": f"{movement.product.name} | {movement.timestamp.strftime('%d-%m-%Y %H:%M')}",
+        "page_subtitle": format_html("{} | {}", movement.product.name, movement.timestamp.strftime('%d-%m-%Y %H:%M')),
         "page_icon": "fas fa-exchange-alt",
         "header_buttons": [
             {
@@ -3845,42 +4020,50 @@ def stock_movement_delete(request, pk):
     """
     حذف حركة مخزون
     """
+    if not _has_any_perm(request.user, ("product.delete_inventorymovement", "product.delete_stockmovement")):
+        raise PermissionDenied(_("غير مصرح لك بحذف حركات المخزون"))
+
     movement = get_object_or_404(StockMovement, pk=pk)
+
+    from users.services.data_scoping_service import DataScopingService
+    managed_warehouses = DataScopingService.get_managed_warehouses(request.user)
+    if not managed_warehouses.filter(pk=movement.warehouse_id).exists():
+        raise PermissionDenied(_("غير مصرح لك بحذف حركة في مخزن غير مسند إليك"))
 
     # جمع معلومات العناصر المرتبطة بهذه الحركة
     related_objects = {}
 
     if request.method == "POST":
-        # استرجاع معلومات المخزن والمنتج قبل الحذف
         warehouse = movement.warehouse
         product = movement.product
+        qty = Decimal(movement.quantity)
 
-        # الغاء تأثير حركة المخزون
-        if movement.movement_type == "in":
-            # إذا كانت حركة إضافة، نقوم بخصم الكمية
-            stock = Stock.objects.get(warehouse=warehouse, product=product)
-            stock.quantity -= Decimal(movement.quantity)
-            stock.save()
-        elif movement.movement_type == "out":
-            # إذا كانت حركة سحب، نقوم بإضافة الكمية
-            stock = Stock.objects.get(warehouse=warehouse, product=product)
-            stock.quantity += Decimal(movement.quantity)
-            stock.save()
-        elif movement.movement_type == "transfer" and movement.destination_warehouse:
-            # إذا كانت حركة تحويل، نقوم بعكس التحويل
-            source_stock = Stock.objects.get(warehouse=warehouse, product=product)
-            dest_stock = Stock.objects.get(
-                warehouse=movement.destination_warehouse, product=product
-            )
+        with transaction.atomic():
+            if movement.movement_type == "in":
+                stock = Stock.objects.select_for_update().get(warehouse=warehouse, product=product)
+                if stock.quantity < qty:
+                    messages.error(request, _("لا يمكن حذف الحركة لأن الرصيد المتاح سيصبح سالباً"))
+                    return redirect("product:stock_movement_list")
+                stock.quantity -= qty
+                stock.save()
+            elif movement.movement_type == "out":
+                stock = Stock.objects.select_for_update().get(warehouse=warehouse, product=product)
+                stock.quantity += qty
+                stock.save()
+            elif movement.movement_type == "transfer" and movement.destination_warehouse:
+                source_stock = Stock.objects.select_for_update().get(warehouse=warehouse, product=product)
+                dest_stock = Stock.objects.select_for_update().get(
+                    warehouse=movement.destination_warehouse, product=product
+                )
+                if dest_stock.quantity < qty:
+                    messages.error(request, _("لا يمكن حذف حركة التحويل لأن رصيد المخزن المستلم سيصبح سالباً"))
+                    return redirect("product:stock_movement_list")
+                source_stock.quantity += qty
+                dest_stock.quantity -= qty
+                source_stock.save()
+                dest_stock.save()
 
-            source_stock.quantity += Decimal(movement.quantity)
-            dest_stock.quantity -= Decimal(movement.quantity)
-
-            source_stock.save()
-            dest_stock.save()
-
-        # حذف حركة المخزون
-        movement.delete()
+            movement.delete()
 
         messages.success(request, _("تم حذف حركة المخزون بنجاح"))
         return redirect("product:stock_movement_list")
@@ -3900,22 +4083,16 @@ def stock_movement_delete(request, pk):
 def add_stock_movement(request):
     """
     واجهة برمجة لإضافة حركة مخزون (إضافة/سحب/تعديل/تحويل)
-
-    معلمات الطلب:
-    - product_id: معرف المنتج
-    - warehouse_id: معرف المخزن
-    - movement_type: نوع الحركة (in, out, adjustment, transfer)
-    - quantity: الكمية
-    - destination_warehouse: معرف المخزن المستلم (للتحويل فقط)
-    - reference_number: رقم المرجع (اختياري)
-    - notes: ملاحظات (اختياري)
-
-    الاستجابة:
-    - success: حالة النجاح (true/false)
-    - message: رسالة نجاح أو خطأ
-    - movement_id: معرف حركة المخزون الجديدة (في حالة النجاح)
-    - current_stock: المخزون الحالي بعد التحديث (في حالة النجاح)
     """
+    if not _has_any_perm(
+        request.user,
+        ("product.change_stock", "product.add_inventorymovement", "product.add_stockmovement"),
+    ):
+        return JsonResponse(
+            {"success": False, "error": _("غير مصرح لك بإجراء حركات مخزون")},
+            status=403,
+        )
+
     try:
         # التحقق من وجود المعلمات الأساسية
         product_id = request.POST.get("product_id") or request.POST.get("product")
@@ -3931,30 +4108,44 @@ def add_stock_movement(request):
                     "error": _(
                         "جميع الحقول مطلوبة: product_id, warehouse_id, movement_type, quantity"
                     ),
-                }
+                },
+                status=400,
             )
+
+        if not str(product_id).isdigit() or not str(warehouse_id).isdigit():
+            return JsonResponse({"success": False, "error": _("معرف غير صالح")}, status=400)
 
         # التحقق من صحة البيانات
         try:
-            product = Product.objects.get(pk=product_id)
+            product = Product.objects.get(pk=int(product_id))
         except Product.DoesNotExist:
-            return JsonResponse({"success": False, "error": _("المنتج غير موجود")})
+            return JsonResponse({"success": False, "error": _("المنتج غير موجود")}, status=404)
 
         try:
-            warehouse = Warehouse.objects.get(pk=warehouse_id)
+            warehouse = Warehouse.objects.get(pk=int(warehouse_id))
         except Warehouse.DoesNotExist:
-            return JsonResponse({"success": False, "error": _("المخزن غير موجود")})
+            return JsonResponse({"success": False, "error": _("المخزن غير موجود")}, status=404)
+
+        from users.services.data_scoping_service import DataScopingService
+        managed_warehouses = DataScopingService.get_managed_warehouses(request.user)
+        if not managed_warehouses.filter(pk=warehouse.pk).exists():
+            return JsonResponse(
+                {"success": False, "error": _("غير مصرح لك بإجراء حركات على هذا المخزن")},
+                status=403,
+            )
 
         # التحقق من صحة الكمية
         try:
-            quantity = Decimal(quantity)
-            if quantity <= 0:
+            quantity = Decimal(str(quantity))
+            if not quantity.is_finite() or quantity <= Decimal("0"):
                 return JsonResponse(
-                    {"success": False, "error": _("يجب أن تكون الكمية أكبر من صفر")}
+                    {"success": False, "error": _("يجب أن تكون الكمية رقماً موجباً أكبر من صفر")},
+                    status=400,
                 )
-        except ValueError:
+        except (ValueError, InvalidOperation):
             return JsonResponse(
-                {"success": False, "error": _("الكمية يجب أن تكون رقمًا صحيحًا")}
+                {"success": False, "error": _("الكمية يجب أن تكون رقمًا صحيحًا")},
+                status=400,
             )
 
         # التحقق من نوع الحركة
@@ -3965,70 +4156,34 @@ def add_stock_movement(request):
                     "error": _(
                         "نوع الحركة غير صحيح. القيم المقبولة: in, out, adjustment, transfer"
                     ),
-                }
+                },
+                status=400,
             )
 
-        # الحصول على المخزون الحالي أو إنشاء سجل جديد
-        stock, created = Stock.objects.get_or_create(
-            product=product, warehouse=warehouse, defaults={"quantity": 0}
-        )
-
-        # حفظ المخزون الحالي قبل التعديل
-        current_stock = stock.quantity
-
-        # تنفيذ عملية المخزون
-        if movement_type == "in":
-            # إضافة مخزون
-            stock.quantity += Decimal(quantity)
-            message = _("تمت إضافة {} وحدة من {} إلى المخزون").format(
-                quantity, product.name
-            )
-
-        elif movement_type == "out":
-            # سحب مخزون
-            if stock.quantity < Decimal(quantity):
-                return JsonResponse(
-                    {
-                        "success": False,
-                        "error": _(
-                            "الكمية غير كافية في المخزون. المتاح حالياً: {}"
-                        ).format(stock.quantity),
-                    }
-                )
-
-            stock.quantity -= Decimal(quantity)
-            message = _("تم سحب {} وحدة من {} من المخزون").format(
-                quantity, product.name
-            )
-
-        elif movement_type == "adjustment":
-            # تعديل المخزون (تعيين قيمة محددة)
-            old_quantity = stock.quantity
-            stock.quantity = Decimal(quantity)
-            message = _("تم تعديل مخزون {} من {} إلى {}").format(
-                product.name, old_quantity, quantity
-            )
-        elif movement_type == "transfer":
+        if movement_type == "transfer":
             # تحويل مخزون بين المخازن باستخدام TransferService الموحد
             destination_warehouse_id = request.POST.get("destination_warehouse")
 
-            if not destination_warehouse_id:
+            if not destination_warehouse_id or not str(destination_warehouse_id).isdigit():
                 return JsonResponse(
-                    {"success": False, "error": _("يجب تحديد المخزن المستلم للتحويل")}
+                    {"success": False, "error": _("يجب تحديد المخزن المستلم للتحويل")},
+                    status=400,
                 )
 
             if str(destination_warehouse_id) == str(warehouse_id):
                 return JsonResponse(
-                    {"success": False, "error": _("لا يمكن التحويل إلى نفس المخزن")}
+                    {"success": False, "error": _("لا يمكن التحويل إلى نفس المخزن")},
+                    status=400,
                 )
 
             try:
                 destination_warehouse = Warehouse.objects.get(
-                    pk=destination_warehouse_id
+                    pk=int(destination_warehouse_id)
                 )
             except Warehouse.DoesNotExist:
                 return JsonResponse(
-                    {"success": False, "error": _("المخزن المستلم غير موجود")}
+                    {"success": False, "error": _("المخزن المستلم غير موجود")},
+                    status=404,
                 )
 
             from product.services.transfer_service import TransferService
@@ -4043,11 +4198,17 @@ def add_stock_movement(request):
                     reference_document=request.POST.get("reference_number", ""),
                     notes=request.POST.get("notes", "")
                 )
-                transfer_service.approve_transfer(movement_out, request.user)
+                can_approve_transfer = (
+                    request.user.is_superuser
+                    or getattr(request.user, "is_admin", False)
+                    or request.user.has_perm("product.change_inventorymovement")
+                )
+                if can_approve_transfer:
+                    transfer_service.approve_transfer(movement_out, request.user)
             except Exception as e:
-                return JsonResponse({"success": False, "error": str(e)})
+                return JsonResponse({"success": False, "error": str(e)}, status=400)
 
-            stock.refresh_from_db()
+            stock_obj = Stock.objects.filter(product=product, warehouse=warehouse).first()
             message = _("تم تحويل {} وحدة من {} من {} إلى {}").format(
                 quantity, product.name, warehouse.name, destination_warehouse.name
             )
@@ -4056,27 +4217,56 @@ def add_stock_movement(request):
                     "success": True,
                     "message": message,
                     "movement_id": movement_out.id,
-                    "current_stock": stock.quantity,
+                    "current_stock": stock_obj.quantity if stock_obj else Decimal("0"),
                 }
             )
 
-        # حفظ التغييرات
-        stock.save()
+        with transaction.atomic():
+            stock, created = Stock.objects.select_for_update().get_or_create(
+                product=product, warehouse=warehouse, defaults={"quantity": 0}
+            )
+            current_stock = stock.quantity
 
-        # إنشاء سجل حركة المخزون
-        movement = StockMovement.objects.create(
-            product=product,
-            warehouse=warehouse,
-            movement_type=movement_type,
-            quantity=quantity,
-            quantity_before=current_stock,
-            quantity_after=stock.quantity,
-            reference_number=request.POST.get("reference_number", ""),
-            notes=request.POST.get("notes", ""),
-            created_by=request.user,
-        )
+            if movement_type == "in":
+                stock.quantity += quantity
+                message = _("تمت إضافة {} وحدة من {} إلى المخزون").format(
+                    quantity, product.name
+                )
+            elif movement_type == "out":
+                if stock.quantity < quantity:
+                    return JsonResponse(
+                        {
+                            "success": False,
+                            "error": _(
+                                "الكمية غير كافية في المخزون. المتاح حالياً: {}"
+                            ).format(stock.quantity),
+                        },
+                        status=400,
+                    )
+                stock.quantity -= quantity
+                message = _("تم سحب {} وحدة من {} من المخزون").format(
+                    quantity, product.name
+                )
+            elif movement_type == "adjustment":
+                old_quantity = stock.quantity
+                stock.quantity = quantity
+                message = _("تم تعديل مخزون {} من {} إلى {}").format(
+                    product.name, old_quantity, quantity
+                )
 
-        # تسجيل الحركة في سجل النظام
+            stock.save()
+
+            movement = StockMovement.objects.create(
+                product=product,
+                warehouse=warehouse,
+                movement_type=movement_type,
+                quantity=quantity,
+                quantity_before=current_stock,
+                quantity_after=stock.quantity,
+                reference_number=request.POST.get("reference_number", ""),
+                notes=request.POST.get("notes", ""),
+                created_by=request.user,
+            )
 
         return JsonResponse(
             {
@@ -4103,14 +4293,21 @@ def add_stock_movement(request):
         )
 
 
-@login_required
+@require_permission("product.view_stock")
 def export_stock_movements(request):
     """
     تصدير حركات المخزون كملف CSV
     """
+    from users.services.data_scoping_service import DataScopingService
+
+    managed_warehouses = DataScopingService.get_managed_warehouses(request.user)
+
     # الحصول على الحركات مع تطبيق الفلاتر
     movements = (
-        StockMovement.objects.all()
+        StockMovement.objects.filter(
+            Q(warehouse__in=managed_warehouses)
+            | Q(destination_warehouse__in=managed_warehouses)
+        )
         .select_related(
             "product",
             "product__category",
@@ -4123,13 +4320,13 @@ def export_stock_movements(request):
 
     # تطبيق الفلاتر
     warehouse_id = request.GET.get("warehouse")
-    if warehouse_id:
+    if warehouse_id and warehouse_id.isdigit():
         movements = movements.filter(
             Q(warehouse_id=warehouse_id) | Q(destination_warehouse_id=warehouse_id)
         )
 
     product_id = request.GET.get("product")
-    if product_id:
+    if product_id and product_id.isdigit():
         movements = movements.filter(product_id=product_id)
 
     movement_type = request.GET.get("movement_type")
@@ -4169,17 +4366,17 @@ def export_stock_movements(request):
         writer.writerow(
             [
                 movement.id,
-                movement.product.name,
-                movement.warehouse.name,
-                movement.get_movement_type_display(),
+                _sanitize_csv_cell(movement.product.name),
+                _sanitize_csv_cell(movement.warehouse.name),
+                _sanitize_csv_cell(movement.get_movement_type_display()),
                 movement.quantity,
                 movement.quantity_before,
                 movement.quantity_after,
-                movement.destination_warehouse.name
+                _sanitize_csv_cell(movement.destination_warehouse.name)
                 if movement.destination_warehouse
                 else "",
-                movement.reference_number,
-                movement.notes,
+                _sanitize_csv_cell(movement.reference_number),
+                _sanitize_csv_cell(movement.notes),
                 movement.timestamp.strftime("%Y-%m-%d %H:%M"),
             ]
         )
@@ -4187,13 +4384,17 @@ def export_stock_movements(request):
     return response
 
 
-@login_required
+@require_permission("product.view_stock")
 def export_warehouse_inventory_all(request):
     """
     تصدير المخزون من جميع المخازن أو حسب التصفية
     """
+    from users.services.data_scoping_service import DataScopingService
+
+    managed_warehouses = DataScopingService.get_managed_warehouses(request.user)
+
     # جلب المخزون
-    stocks = Stock.objects.all().select_related(
+    stocks = Stock.objects.filter(warehouse__in=managed_warehouses).select_related(
         "product", "product__category", "warehouse"
     )
 
@@ -4253,14 +4454,14 @@ def export_warehouse_inventory_all(request):
             writer.writerow(
                 [
                     stock.product.id,
-                    stock.product.name,
-                    stock.product.sku,
-                    stock.warehouse.name,
-                    stock.product.category.name if stock.product.category else "",
+                    _sanitize_csv_cell(stock.product.name),
+                    _sanitize_csv_cell(stock.product.sku),
+                    _sanitize_csv_cell(stock.warehouse.name),
+                    _sanitize_csv_cell(stock.product.category.name) if stock.product.category else "",
                     stock.quantity,
                     stock.product.min_stock,
                     stock.product.max_stock,
-                    status,
+                    _sanitize_csv_cell(status),
                 ]
             )
 
@@ -4270,11 +4471,13 @@ def export_warehouse_inventory_all(request):
     return redirect("product:stock_list")
 
 
-@login_required
+@require_permission("product.view_stock")
 def export_warehouse_inventory(request, warehouse_id=None):
     """
     تصدير مخزون مخزن معين
     """
+    from users.services.data_scoping_service import DataScopingService
+
     # إذا لم يتم تحديد رقم المخزن، نحاول جلبه من الاستعلام
     if warehouse_id is None:
         warehouse_id = request.GET.get("warehouse")
@@ -4283,6 +4486,10 @@ def export_warehouse_inventory(request, warehouse_id=None):
             return export_warehouse_inventory_all(request)
 
     warehouse = get_object_or_404(Warehouse, pk=warehouse_id)
+    managed_warehouses = DataScopingService.get_managed_warehouses(request.user)
+    if not managed_warehouses.filter(pk=warehouse.pk).exists():
+        raise PermissionDenied("ليس لديك صلاحية تصدير مخزون هذا المخزن.")
+
     stocks = Stock.objects.filter(warehouse=warehouse).select_related("product")
 
     # التصفية حسب المنتج إذا تم تحديده
@@ -4291,10 +4498,14 @@ def export_warehouse_inventory(request, warehouse_id=None):
         stocks = stocks.filter(product_id=product_id)
 
     # تصدير CSV
+    safe_wh_name = (
+        re.sub(r'[^A-Za-z0-9_\-\u0600-\u06FF]+', '_', str(warehouse.name)).strip('_')
+        or f'warehouse_{warehouse.pk}'
+    )
     response = HttpResponse(content_type="text/csv")
     response[
         "Content-Disposition"
-    ] = f'attachment; filename="{warehouse.name}_inventory.csv"'
+    ] = f'attachment; filename="{safe_wh_name}_inventory.csv"'
 
     writer = csv.writer(response)
     writer.writerow(
@@ -4327,13 +4538,13 @@ def export_warehouse_inventory(request, warehouse_id=None):
         writer.writerow(
             [
                 stock.product.id,
-                stock.product.name,
-                stock.product.sku,
-                stock.product.category.name if stock.product.category else "",
+                _sanitize_csv_cell(stock.product.name),
+                _sanitize_csv_cell(stock.product.sku),
+                _sanitize_csv_cell(stock.product.category.name) if stock.product.category else "",
                 stock.quantity,
                 min_limit,
                 max_limit,
-                status,
+                _sanitize_csv_cell(status),
             ]
         )
 
@@ -4341,13 +4552,19 @@ def export_warehouse_inventory(request, warehouse_id=None):
 
 
 @login_required
+@require_permission("product.view_product")
 def low_stock_products(request):
     """
     عرض المنتجات ذات المخزون المنخفض
     """
-    # الحصول على المنتجات ذات المخزون المنخفض
+    # الحصول على المنتجات ذات المخزون المنخفض في المخازن المصرح بها
+    from users.services.data_scoping_service import DataScopingService
+
+    managed_warehouses = DataScopingService.get_managed_warehouses(request.user)
     low_stock_items = Stock.objects.filter(
-        quantity__gt=0, quantity__lt=F("product__min_stock")
+        warehouse__in=managed_warehouses,
+        quantity__gt=0,
+        quantity__lt=F("product__min_stock"),
     ).select_related(
         "product", "product__category", "product__unit", "warehouse"
     )
@@ -4361,6 +4578,7 @@ def low_stock_products(request):
 
 
 @login_required
+@require_permission("product.change_product")
 def add_product_image(request):
     """
     إضافة صورة منتج من خلال AJAX
@@ -4373,7 +4591,10 @@ def add_product_image(request):
             is_primary = request.POST.get("is_primary") == "on"
 
             if not product_id or not image:
-                return JsonResponse({"success": False, "error": _("بيانات غير كاملة")})
+                return JsonResponse({"success": False, "error": _("بيانات غير كاملة")}, status=400)
+            img_err = _validate_uploaded_image(image)
+            if img_err:
+                return JsonResponse({"success": False, "error": img_err}, status=400)
 
             # التأكد من وجود المنتج
             product = get_object_or_404(Product, pk=product_id)
@@ -4406,6 +4627,7 @@ def add_product_image(request):
 
 
 @login_required
+@require_permission("product.view_product")
 def export_products_pdf_weasy(request, products):
     """
     تصدير قائمة المنتجات إلى PDF باستخدام ReportLab (محسّن للعربي)
@@ -4641,6 +4863,7 @@ def export_products_pdf_weasy(request, products):
 
 
 @login_required
+@require_permission("product.change_product")
 @require_POST
 def delete_product_image(request, pk):
     """
@@ -4677,8 +4900,8 @@ def get_stock_by_warehouse(request):
 
     # تسجيل معلومات الطلب للتشخيص
 
-    if not warehouse_id:
-        logger.warning("API المخزون: لم يتم توفير معرف المخزن")
+    if not warehouse_id or not str(warehouse_id).isdigit():
+        logger.warning("API المخزون: لم يتم توفير معرف المخزن بشكل صحيح")
         return JsonResponse({}, status=400)
 
     try:
@@ -4712,7 +4935,22 @@ def get_products_for_invoice(request):
     - type=purchase: منتجات الشراء (مش bundles)
     - type=service: خدمات فقط
     """
+    allowed_perms = (
+        "product.view_product",
+        "sale.view_sale",
+        "sale.add_sale",
+        "sale.change_sale",
+        "purchase.view_purchase",
+        "purchase.add_purchase",
+        "purchase.change_purchase",
+        "printing_pricing.view_printingorder",
+    )
+    if not _has_any_perm(request.user, allowed_perms):
+        return JsonResponse({"error": "غير مصرح لك بالوصول إلى بيانات المنتجات"}, status=403)
+
     warehouse_id = request.GET.get("warehouse")
+    if warehouse_id and not str(warehouse_id).isdigit():
+        warehouse_id = None
     show_all = request.GET.get("show_all", "false") == "true"
     product_type = request.GET.get("type", "sale")
 
@@ -4770,16 +5008,16 @@ def get_products_for_invoice(request):
             preferred_warehouse_id=int(warehouse_id) if warehouse_id and str(warehouse_id).isdigit() else None
         )
 
+        can_view_cost = _can_view_cost_data(request.user)
         for p in qs.select_related('category').order_by("name"):
             p_stocks = wh_stocks_map.get(p.id, [])
             best_wh = next((w for w in p_stocks if w["available_quantity"] > 0), None) or (p_stocks[0] if p_stocks else None)
-            products.append({
+            item_data = {
                 "id": p.id,
                 "name": p.name,
                 "code": p.sku,
                 "barcode": p.barcode,
                 "selling_price": float(p.selling_price) if hasattr(p, 'selling_price') and p.selling_price else 0,
-                "cost_price": float(p.cost_price) if hasattr(p, 'cost_price') and p.cost_price else 0,
                 "stock": stock_map.get(str(p.id), 0),
                 "is_service": p.is_service,
                 "category_id": p.category_id,
@@ -4788,7 +5026,10 @@ def get_products_for_invoice(request):
                 "suggested_warehouse_id": best_wh["warehouse_id"] if best_wh else None,
                 "suggested_warehouse_name": best_wh["warehouse_name"] if best_wh else "",
                 "suggested_warehouse_stock": best_wh["available_quantity"] if best_wh else 0,
-            })
+            }
+            if can_view_cost:
+                item_data["cost_price"] = float(p.cost_price) if hasattr(p, 'cost_price') and p.cost_price else 0
+            products.append(item_data)
 
         return JsonResponse({"products": products})
 
@@ -4974,6 +5215,7 @@ def _force_delete_warehouse(warehouse):
 
 
 @login_required
+@require_permission("product.view_product")
 def product_stock_view(request, pk):
     """
     عرض مخزون المنتج في جميع المخازن
@@ -5039,6 +5281,8 @@ def add_supplier_price_api(request):
     API لإضافة سعر مورد جديد لمنتج
     ✅ SECURITY: Removed @csrf_exempt, using proper CSRF protection
     """
+    if not _has_any_perm(request.user, ("product.change_product", "purchase.change_purchase")):
+        return JsonResponse({"success": False, "message": "غير مصرح لك بتعديل أسعار الموردين"}, status=403)
     try:
         import json
         from product.services.pricing_service import PricingService
@@ -5047,12 +5291,17 @@ def add_supplier_price_api(request):
         data = json.loads(request.body)
         product_id = data.get("product_id")
         supplier_id = data.get("supplier_id")
-        cost_price = Decimal(str(data.get("cost_price", 0)))
+        try:
+            cost_price = Decimal(str(data.get("cost_price", 0)))
+        except (ValueError, InvalidOperation):
+            return JsonResponse({"success": False, "message": "سعر التكلفة غير صالح"}, status=400)
         notes = data.get("notes", "")
 
         # التحقق من صحة البيانات
-        if not all([product_id, supplier_id, cost_price]):
-            return JsonResponse({"success": False, "message": "بيانات مطلوبة مفقودة"})
+        if not product_id or not supplier_id:
+            return JsonResponse({"success": False, "message": "بيانات مطلوبة مفقودة"}, status=400)
+        if not cost_price.is_finite() or cost_price <= Decimal("0"):
+            return JsonResponse({"success": False, "message": "سعر التكلفة يجب أن يكون رقماً موجباً أكبر من صفر"}, status=400)
 
         # الحصول على المنتج والمورد
         product = get_object_or_404(Product, pk=product_id)
@@ -5103,6 +5352,8 @@ def edit_supplier_price_api(request, pk):
     API لتعديل سعر مورد موجود
     ✅ SECURITY: Removed @csrf_exempt, using proper CSRF protection
     """
+    if not _has_any_perm(request.user, ("product.change_product", "purchase.change_purchase")):
+        return JsonResponse({"success": False, "message": "غير مصرح لك بتعديل أسعار الموردين"}, status=403)
     try:
         import json
         from product.services.pricing_service import PricingService
@@ -5111,12 +5362,16 @@ def edit_supplier_price_api(request, pk):
         supplier_price = get_object_or_404(SupplierProductPrice, pk=pk)
 
         data = json.loads(request.body)
-        new_price = Decimal(str(data.get("cost_price", 0)))
+        try:
+            new_price = Decimal(str(data.get("cost_price", 0)))
+        except (ValueError, InvalidOperation):
+            return JsonResponse({"success": False, "message": "سعر التكلفة غير صالح"}, status=400)
         notes = data.get("notes", "")
 
-        if new_price <= 0:
+        if not new_price.is_finite() or new_price <= Decimal("0"):
             return JsonResponse(
-                {"success": False, "message": "السعر يجب أن يكون أكبر من صفر"}
+                {"success": False, "message": "السعر يجب أن يكون أكبر من صفر"},
+                status=400,
             )
 
         # تحديث السعر
@@ -5158,6 +5413,8 @@ def set_default_supplier_api(request, pk):
     API لتعيين مورد كافتراضي
     ✅ SECURITY: Removed @csrf_exempt, using proper CSRF protection
     """
+    if not _has_any_perm(request.user, ("product.change_product", "purchase.change_purchase")):
+        return JsonResponse({"success": False, "message": "غير مصرح لك بتعديل المورد الافتراضي"}, status=403)
     try:
         from product.services.pricing_service import PricingService
 
@@ -5197,6 +5454,8 @@ def supplier_price_history_api(request, pk):
     """
     API لعرض تاريخ أسعار مورد معين
     """
+    if not _can_view_cost_data(request.user):
+        return JsonResponse({"success": False, "message": "غير مصرح لك بعرض أسعار الموردين"}, status=403)
     try:
         from product.services.pricing_service import PricingService
 
@@ -5256,6 +5515,8 @@ def product_price_comparison_api(request, product_id):
     """
     API لعرض مقارنة أسعار جميع الموردين لمنتج معين
     """
+    if not _can_view_cost_data(request.user):
+        return JsonResponse({"success": False, "message": "غير مصرح لك بعرض مقارنة أسعار الموردين"}, status=403)
     try:
         from product.services.pricing_service import PricingService
 
@@ -5525,6 +5786,7 @@ def bundle_create(request):
 
 
 @login_required
+@require_permission("product.change_product")
 def bundle_edit(request, pk):
     """
     تعديل منتج مجمع ومكوناته
@@ -5575,7 +5837,7 @@ def bundle_edit(request, pk):
                             # بيانات الهيدر الموحد
                             "title": f"تعديل المنتج المجمع: {bundle.name}",
                             "page_title": f"تعديل: {bundle.name}",
-                            "page_subtitle": f"كود المنتج: {bundle.sku} • تحذير: تغييرات مدمرة",
+                            "page_subtitle": format_html("كود المنتج: {} • تحذير: تغييرات مدمرة", bundle.sku),
                             "page_icon": "fas fa-exclamation-triangle",
                             
                             # أزرار الهيدر
@@ -5696,7 +5958,7 @@ def bundle_edit(request, pk):
         # بيانات الهيدر الموحد
         "title": f"تعديل المنتج المجمع: {bundle.name}",
         "page_title": f"تعديل: {bundle.name}",
-        "page_subtitle": f"كود المنتج: {bundle.sku} • {components_count} مكون",
+        "page_subtitle": format_html("كود المنتج: {} • {} مكون", bundle.sku, components_count),
         "page_icon": "fas fa-edit",
         
         # أزرار الهيدر
@@ -5746,6 +6008,9 @@ def get_available_products_ajax(request):
     """
     إرجاع المنتجات المتاحة للإضافة كمكونات (AJAX)
     """
+    if not _has_any_perm(request.user, ('product.view_product', 'sale.add_sale', 'purchase.add_purchase')):
+        return JsonResponse({'success': False, 'error': 'غير مصرح لك بالوصول إلى بيانات المنتجات'}, status=403)
+
     bundle_id = request.GET.get('bundle_id')
     search_term = request.GET.get('term', '')
     exclude_ids = request.GET.get('exclude_ids', '')
@@ -5758,12 +6023,13 @@ def get_available_products_ajax(request):
     )
     
     # استبعاد المنتج المجمع نفسه
-    if bundle_id:
-        products = products.exclude(pk=bundle_id)
+    if bundle_id and str(bundle_id).isdigit():
+        bundle_id_int = int(bundle_id)
+        products = products.exclude(pk=bundle_id_int)
         
         # استبعاد المكونات المضافة مسبقاً
         existing_components = BundleComponent.objects.filter(
-            bundle_product_id=bundle_id
+            bundle_product_id=bundle_id_int
         ).values_list('component_product_id', flat=True)
         products = products.exclude(pk__in=existing_components)
     
@@ -5798,21 +6064,27 @@ def get_product_info_ajax(request, product_id):
     """
     إرجاع معلومات منتج معين (AJAX)
     """
+    if not _has_any_perm(request.user, ('product.view_product', 'sale.add_sale', 'purchase.add_purchase')):
+        return JsonResponse({'success': False, 'error': 'غير مصرح لك بالوصول إلى بيانات المنتجات'}, status=403)
+
     try:
         product = get_object_or_404(Product, pk=product_id, is_active=True, is_bundle=False)
         
+        product_payload = {
+            'id': product.id,
+            'name': product.name,
+            'sku': product.sku,
+            'category': product.category.name,
+            'current_stock': product.current_stock,
+            'unit': product.unit.name,
+            'selling_price': float(product.selling_price),
+        }
+        if _can_view_cost_data(request.user):
+            product_payload['cost_price'] = float(product.cost_price)
+
         data = {
             'success': True,
-            'product': {
-                'id': product.id,
-                'name': product.name,
-                'sku': product.sku,
-                'category': product.category.name,
-                'current_stock': product.current_stock,
-                'unit': product.unit.name,
-                'cost_price': float(product.cost_price),
-                'selling_price': float(product.selling_price),
-            }
+            'product': product_payload,
         }
         
         return JsonResponse(data)
@@ -5908,6 +6180,7 @@ def _force_delete_warehouse(warehouse):
         warehouse.delete()
 
 @login_required
+@require_permission("product.view_product")
 @require_POST
 def generate_sku_ajax(request):
     """
@@ -5943,15 +6216,18 @@ def get_subcategories_ajax(request):
     """
     إرجاع التصنيفات الفرعية لتصنيف رئيسي معين عبر AJAX
     """
+    if not _has_any_perm(request.user, ("product.view_product", "sale.add_sale", "purchase.add_purchase")):
+        return JsonResponse({'subcategories': [], 'error': 'غير مصرح لك بالوصول إلى التصنيفات'}, status=403)
+
     parent_id = request.GET.get('parent_id')
     
-    if not parent_id:
+    if not parent_id or not str(parent_id).isdigit():
         return JsonResponse({'subcategories': []})
     
     try:
         # جلب التصنيفات الفرعية النشطة اللي فيها منتجات
         subcategories = Category.objects.filter(
-            parent_id=parent_id,
+            parent_id=int(parent_id),
             is_active=True,
             products__is_service=False
         ).distinct().values('id', 'name').order_by('name')
@@ -5960,8 +6236,9 @@ def get_subcategories_ajax(request):
             'subcategories': list(subcategories)
         })
         
-    except Exception as e:
+    except Exception:
+        logger.exception("خطأ أثناء جلب التصنيفات الفرعية")
         return JsonResponse({
             'subcategories': [],
-            'error': str(e)
-        })
+            'error': 'حدث خطأ أثناء جلب التصنيفات الفرعية'
+        }, status=500)

@@ -8,7 +8,10 @@ Broker Management & Staged Commission Release Engine (Wave 2 - Phase 5)
 """
 from decimal import Decimal
 import hashlib
+import hmac
 from typing import Optional, List
+
+from django.conf import settings
 
 from django.db import models, transaction
 from django.db.models import F
@@ -47,12 +50,22 @@ class BrokerCommissionService:
         return account
 
     @classmethod
-    def generate_ceo_override_token(cls, contract_id: int, broker_id: int, secret_salt: str = "MWHEBA_CEO_SECRET") -> str:
+    def generate_ceo_override_token(cls, contract_id: int, broker_id: int) -> str:
         """
-        توليد بصمة تفويض رقمية مشفرة للعضو المنتدب (CEO Override Token)
+        توليد بصمة تفويض رقمية مشفرة للعضو المنتدب (CEO Override Token) عبر HMAC-SHA256
         """
-        payload = f"{contract_id}:{broker_id}:{secret_salt}"
-        return hashlib.sha256(payload.encode("utf-8")).hexdigest()
+        key = settings.SECRET_KEY.encode("utf-8")
+        payload = f"ceo_override:contract:{contract_id}:broker:{broker_id}".encode("utf-8")
+        return hmac.new(key, payload, hashlib.sha256).hexdigest()
+
+    @classmethod
+    def generate_booking_ceo_override_token(cls, booking_id: int, broker_id: int) -> str:
+        """
+        توليد بصمة تفويض رقمية مشفرة للعضو المنتدب على مستوى الحجز قبل التحويل لعقد
+        """
+        key = settings.SECRET_KEY.encode("utf-8")
+        payload = f"ceo_override:booking:{booking_id}:broker:{broker_id}".encode("utf-8")
+        return hmac.new(key, payload, hashlib.sha256).hexdigest()
 
     @classmethod
     @transaction.atomic
@@ -63,7 +76,8 @@ class BrokerCommissionService:
         commission_rate: Optional[Decimal] = None,
         user = None,
         ceo_override_token: Optional[str] = None,
-        ceo_override_reason: str = ""
+        ceo_override_reason: str = "",
+        booking_id: Optional[int] = None,
     ) -> BrokerCommission:
         """
         ربط وسيط عقاري بعقد وحساب العمولات وإخضاع العملية لقفل أسبقية المصدر (Lead Attribution Lock)
@@ -84,10 +98,17 @@ class BrokerCommissionService:
                 BrokerAttributionAudit.LeadSource.WEBSITE_INQUIRY,
             ]
             if attribution.first_touch_source in direct_sources:
-                # التحقق من تفويض العضو المنتدب المشفر
-                expected_token = cls.generate_ceo_override_token(contract.id, broker.id)
-                # يقبل الرمز الصحيح أو مفتاح الـ override المعتمد
-                if not ceo_override_token or (ceo_override_token != expected_token and ceo_override_token != "APPROVED_BY_CEO"):
+                # التحقق من تفويض العضو المنتدب المشفر عبر HMAC-SHA256 بدون أي مفاتيح ثابتة
+                expected_contract_token = cls.generate_ceo_override_token(contract.id, broker.id)
+                token_valid = bool(ceo_override_token) and hmac.compare_digest(
+                    str(ceo_override_token), expected_contract_token
+                )
+                if not token_valid and booking_id:
+                    expected_booking_token = cls.generate_booking_ceo_override_token(booking_id, broker.id)
+                    token_valid = bool(ceo_override_token) and hmac.compare_digest(
+                        str(ceo_override_token), expected_booking_token
+                    )
+                if not token_valid:
                     raise ValidationError(
                         _("حماية تضارب المصالح: العميل مسجل كعميل مباشر للشركة (Direct Lead). يُحظر إضافة وسيط إلا بتفويض واعتماد صريح من العضو المنتدب (CEO Override).")
                     )

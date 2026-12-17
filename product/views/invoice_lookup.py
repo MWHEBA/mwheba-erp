@@ -21,7 +21,21 @@ def invoice_product_lookup(request):
     API للبحث الفوري عن المنتجات والمتغيرات باستخدام الكود أو الباركود أو الاسم
     محدث لدعم فلترة وترتيب وتحديد مصدر الأسعار بالعملات المخصصة، وباركود المتغيرات، وآخر سعر شراء للمورد (LPP)
     """
+    from .main_views import _can_view_cost_data, _has_any_perm
     from ..models import ProductVariant
+
+    allowed_perms = (
+        "product.view_product",
+        "sale.view_sale",
+        "sale.add_sale",
+        "sale.change_sale",
+        "purchase.view_purchase",
+        "purchase.add_purchase",
+        "purchase.change_purchase",
+        "printing_pricing.view_printingorder",
+    )
+    if not _has_any_perm(request.user, allowed_perms):
+        return JsonResponse({"error": "غير مصرح لك بالوصول إلى بيانات المنتجات"}, status=403)
 
     query = request.GET.get("q", "").strip()
     warehouse_id = request.GET.get("warehouse_id") or request.GET.get("warehouse")
@@ -439,6 +453,26 @@ def invoice_product_lookup(request):
         # ترتيب النتائج: المنتجات المسعرة بالعملة أولاً، ثم المنتجات غير المسعرة ثانياً
         if is_foreign:
             raw_results.sort(key=lambda x: (0 if x.get("has_currency_price") else 1, x["name"]))
+
+        if not _can_view_cost_data(request.user):
+            for item in raw_results:
+                for cost_key in (
+                    "cost_price",
+                    "cost_price_base",
+                    "last_purchase_price",
+                    "supplier_lpp",
+                    "has_custom_fx_cost",
+                    "is_below_cost",
+                ):
+                    item.pop(cost_key, None)
+                for variant in item.get("variants", []):
+                    variant.pop("cost_price", None)
+                    variant.pop("cost_price_base", None)
+                curr_map = item.get("currency_prices")
+                if isinstance(curr_map, dict):
+                    for curr_entry in curr_map.values():
+                        if isinstance(curr_entry, dict):
+                            curr_entry.pop("cost", None)
 
         results = raw_results[:50]
         return JsonResponse({"products": results, "is_foreign": is_foreign})

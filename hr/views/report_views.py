@@ -3,6 +3,7 @@
 """
 from django.contrib.auth.decorators import login_required
 from django.shortcuts import render
+from ..decorators import require_hr, can_view_salaries
 
 
 __all__ = [
@@ -17,6 +18,7 @@ __all__ = [
 # ==================== التقارير ====================
 
 @login_required
+@require_hr
 def reports_home(request):
     """الصفحة الرئيسية للتقارير"""
     from django.urls import reverse
@@ -36,6 +38,7 @@ def reports_home(request):
 
 
 @login_required
+@require_hr
 def attendance_report(request):
     """تقرير الحضور"""
     from django.urls import reverse
@@ -70,6 +73,7 @@ def attendance_report(request):
 
 
 @login_required
+@require_hr
 def leave_report(request):
     """تقرير الإجازات"""
     from django.urls import reverse
@@ -104,6 +108,7 @@ def leave_report(request):
 
 
 @login_required
+@can_view_salaries
 def payroll_report(request):
     """تقرير الرواتب"""
     from django.urls import reverse
@@ -138,6 +143,7 @@ def payroll_report(request):
 
 
 @login_required
+@require_hr
 def employee_report(request):
     """تقرير الموظفين"""
     from django.urls import reverse

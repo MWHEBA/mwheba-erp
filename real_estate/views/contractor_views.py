@@ -22,6 +22,7 @@ from django.db import transaction
 from django.utils import timezone
 
 from users.mixins import SmartPermissionRequiredMixin
+from real_estate.views.validation_helpers import parse_decimal_input
 from real_estate.models import (
     ContractorProgressCertificate,
     ContractorCertificateItem,
@@ -346,16 +347,20 @@ class ContractorCertificateCreateView(LoginRequiredMixin, SmartPermissionRequire
         period_end = request.POST.get('period_end')
         currency_id = request.POST.get('currency')
 
-        gross_work = Decimal(str(request.POST.get('gross_certified_work', '0.00') or '0.00'))
-        prev_work = Decimal(str(request.POST.get('previous_certified_work', '0.00') or '0.00'))
-        materials = Decimal(str(request.POST.get('materials_on_site', '0.00') or '0.00'))
-        price_escalation = Decimal(str(request.POST.get('price_escalation_amount', '0.00') or '0.00'))
-        released_cube_hold = Decimal(str(request.POST.get('released_cube_test_hold_amount', '0.00') or '0.00'))
+        try:
+            gross_work = parse_decimal_input(request.POST.get('gross_certified_work'), default='0.00')
+            prev_work = parse_decimal_input(request.POST.get('previous_certified_work'), default='0.00')
+            materials = parse_decimal_input(request.POST.get('materials_on_site'), default='0.00')
+            price_escalation = parse_decimal_input(request.POST.get('price_escalation_amount'), default='0.00')
+            released_cube_hold = parse_decimal_input(request.POST.get('released_cube_test_hold_amount'), default='0.00')
 
-        retention_rate = Decimal(str(request.POST.get('retention_rate', '5.00') or '5.00'))
-        advance_recovery = Decimal(str(request.POST.get('advance_payment_recovery', '0.00') or '0.00'))
-        wht_rate = Decimal(str(request.POST.get('wht_rate', '1.00') or '1.00'))
-        penalty_deductions = Decimal(str(request.POST.get('penalty_deductions', '0.00') or '0.00'))
+            retention_rate = parse_decimal_input(request.POST.get('retention_rate'), default='5.00', max_val=Decimal('100.00'))
+            advance_recovery = parse_decimal_input(request.POST.get('advance_payment_recovery'), default='0.00')
+            wht_rate = parse_decimal_input(request.POST.get('wht_rate'), default='1.00', max_val=Decimal('100.00'))
+            penalty_deductions = parse_decimal_input(request.POST.get('penalty_deductions'), default='0.00')
+        except ValueError:
+            messages.error(request, _('قيم المبالغ والنسب في المستخلص غير صالحة أو سالبة.'))
+            return redirect('real_estate:contractor_create')
         notes = request.POST.get('notes', '').strip()
 
         if not cert_number or not project_id or not contractor_id or not period_start or not period_end or not currency_id:
@@ -482,16 +487,20 @@ class ContractorCertificateUpdateView(LoginRequiredMixin, SmartPermissionRequire
         if currency_id:
             cert.currency = get_object_or_404(Currency, pk=currency_id)
 
-        cert.gross_certified_work = Decimal(str(request.POST.get('gross_certified_work', '0.00') or '0.00'))
-        cert.previous_certified_work = Decimal(str(request.POST.get('previous_certified_work', '0.00') or '0.00'))
-        cert.materials_on_site = Decimal(str(request.POST.get('materials_on_site', '0.00') or '0.00'))
-        cert.price_escalation_amount = Decimal(str(request.POST.get('price_escalation_amount', '0.00') or '0.00'))
-        cert.released_cube_test_hold_amount = Decimal(str(request.POST.get('released_cube_test_hold_amount', '0.00') or '0.00'))
+        try:
+            cert.gross_certified_work = parse_decimal_input(request.POST.get('gross_certified_work'), default='0.00')
+            cert.previous_certified_work = parse_decimal_input(request.POST.get('previous_certified_work'), default='0.00')
+            cert.materials_on_site = parse_decimal_input(request.POST.get('materials_on_site'), default='0.00')
+            cert.price_escalation_amount = parse_decimal_input(request.POST.get('price_escalation_amount'), default='0.00')
+            cert.released_cube_test_hold_amount = parse_decimal_input(request.POST.get('released_cube_test_hold_amount'), default='0.00')
 
-        cert.retention_rate = Decimal(str(request.POST.get('retention_rate', '5.00') or '5.00'))
-        cert.advance_payment_recovery = Decimal(str(request.POST.get('advance_payment_recovery', '0.00') or '0.00'))
-        cert.wht_rate = Decimal(str(request.POST.get('wht_rate', '1.00') or '1.00'))
-        cert.penalty_deductions = Decimal(str(request.POST.get('penalty_deductions', '0.00') or '0.00'))
+            cert.retention_rate = parse_decimal_input(request.POST.get('retention_rate'), default='5.00', max_val=Decimal('100.00'))
+            cert.advance_payment_recovery = parse_decimal_input(request.POST.get('advance_payment_recovery'), default='0.00')
+            cert.wht_rate = parse_decimal_input(request.POST.get('wht_rate'), default='1.00', max_val=Decimal('100.00'))
+            cert.penalty_deductions = parse_decimal_input(request.POST.get('penalty_deductions'), default='0.00')
+        except ValueError:
+            messages.error(request, _('قيم المبالغ والنسب في المستخلص غير صالحة أو سالبة.'))
+            return redirect('real_estate:contractor_detail', pk=cert.pk)
         cert.notes = request.POST.get('notes', '').strip()
 
         formset = ContractorCertificateItemFormSet(request.POST, instance=cert)
@@ -708,6 +717,12 @@ class ContractorCertificateExcelImportView(LoginRequiredMixin, SmartPermissionRe
             return redirect('real_estate:contractor_detail', pk=cert.pk)
 
         filename = uploaded_file.name.lower()
+        if not (filename.endswith('.csv') or filename.endswith('.xlsx')):
+            messages.error(request, _('صيغة الملف غير مدعومة. يرجى رفع ملف CSV أو XLSX فقط.'))
+            return redirect('real_estate:contractor_detail', pk=cert.pk)
+        if uploaded_file.size > 10 * 1024 * 1024:
+            messages.error(request, _('حجم الملف يتجاوز الحد الأقصى المسموح (10 ميجابايت).'))
+            return redirect('real_estate:contractor_detail', pk=cert.pk)
         replace_items = request.POST.get('replace_existing_items') == 'on'
 
         imported_count = 0
@@ -725,9 +740,9 @@ class ContractorCertificateExcelImportView(LoginRequiredMixin, SmartPermissionRe
                             continue
                         desc = row.get('description') or row.get('الوصف') or row.get('توصيف البند', '')
                         unit = row.get('unit') or row.get('الوحدة', 'م2')
-                        rate = Decimal(str(row.get('unit_rate') or row.get('الفئة', '0.00') or '0.00'))
-                        curr_qty = Decimal(str(row.get('current_quantity') or row.get('الكمية الحالية', '0.00') or '0.00'))
-                        prev_qty = Decimal(str(row.get('previous_quantity') or row.get('الكمية السابقة', '0.00') or '0.00'))
+                        rate = parse_decimal_input(row.get('unit_rate') or row.get('الفئة'), default='0.00')
+                        curr_qty = parse_decimal_input(row.get('current_quantity') or row.get('الكمية الحالية'), default='0.00')
+                        prev_qty = parse_decimal_input(row.get('previous_quantity') or row.get('الكمية السابقة'), default='0.00')
 
                         ContractorCertificateItem.objects.create(
                             certificate=cert,
@@ -753,9 +768,9 @@ class ContractorCertificateExcelImportView(LoginRequiredMixin, SmartPermissionRe
                             continue
                         desc = str(row_dict.get('description') or row_dict.get('الوصف') or row_dict.get('توصيف البند') or '').strip()
                         unit = str(row_dict.get('unit') or row_dict.get('الوحدة') or 'م2').strip()
-                        rate = Decimal(str(row_dict.get('unit_rate') or row_dict.get('الفئة') or '0.00'))
-                        curr_qty = Decimal(str(row_dict.get('current_quantity') or row_dict.get('الكمية الحالية') or '0.00'))
-                        prev_qty = Decimal(str(row_dict.get('previous_quantity') or row_dict.get('الكمية السابقة') or '0.00'))
+                        rate = parse_decimal_input(row_dict.get('unit_rate') or row_dict.get('الفئة'), default='0.00')
+                        curr_qty = parse_decimal_input(row_dict.get('current_quantity') or row_dict.get('الكمية الحالية'), default='0.00')
+                        prev_qty = parse_decimal_input(row_dict.get('previous_quantity') or row_dict.get('الكمية السابقة'), default='0.00')
 
                         ContractorCertificateItem.objects.create(
                             certificate=cert,
@@ -820,8 +835,8 @@ class ConcreteBatchDeliveryListView(LoginRequiredMixin, SmartPermissionRequiredM
         batches = ConcreteBatchDelivery.objects.select_related('project', 'block', 'supplier_contract', 'certificate').order_by('-delivery_date', '-id')
 
         project_id = request.GET.get('project')
-        if project_id:
-            batches = batches.filter(project_id=project_id)
+        if project_id and str(project_id).isdigit():
+            batches = batches.filter(project_id=int(project_id))
 
         paginator = Paginator(batches, 25)
         page_number = request.GET.get('page', 1)

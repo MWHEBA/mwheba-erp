@@ -13,6 +13,7 @@ from django.db.models import Q
 
 from users.mixins import SmartPermissionRequiredMixin
 from real_estate.models import RealEstateProject, PropertyBlock, PropertyFloor, PropertyUnit
+from real_estate.views.validation_helpers import parse_decimal_input
 
 
 class UnitListView(LoginRequiredMixin, SmartPermissionRequiredMixin, View):
@@ -280,14 +281,18 @@ class UnitUpdateView(LoginRequiredMixin, SmartPermissionRequiredMixin, View):
     def post(self, request, pk):
         unit = get_object_or_404(PropertyUnit, pk=pk, is_active=True)
         unit.unit_type = request.POST.get('unit_type', unit.unit_type)
-        unit.gross_area = Decimal(str(request.POST.get('gross_area', '0.00') or '0.00'))
-        net_a = Decimal(str(request.POST.get('net_area', '0.00') or '0.00'))
-        unit.net_area = net_a if net_a > Decimal('0.00') else unit.gross_area
-        unit.terrace_area = Decimal(str(request.POST.get('terrace_area', '0.00') or '0.00'))
-        unit.garden_area = Decimal(str(request.POST.get('garden_area', '0.00') or '0.00'))
-        unit.meter_price = Decimal(str(request.POST.get('meter_price', '0.00') or '0.00'))
-        unit.garden_price = Decimal(str(request.POST.get('garden_price', '0.00') or '0.00'))
-        unit.parking_price = Decimal(str(request.POST.get('parking_price', '0.00') or '0.00'))
+        try:
+            unit.gross_area = parse_decimal_input(request.POST.get('gross_area'), default='0.00', min_val=Decimal('0.00'))
+            net_a = parse_decimal_input(request.POST.get('net_area'), default='0.00', min_val=Decimal('0.00'))
+            unit.net_area = net_a if net_a > Decimal('0.00') else unit.gross_area
+            unit.terrace_area = parse_decimal_input(request.POST.get('terrace_area'), default='0.00', min_val=Decimal('0.00'))
+            unit.garden_area = parse_decimal_input(request.POST.get('garden_area'), default='0.00', min_val=Decimal('0.00'))
+            unit.meter_price = parse_decimal_input(request.POST.get('meter_price'), default='0.00', min_val=Decimal('0.00'))
+            unit.garden_price = parse_decimal_input(request.POST.get('garden_price'), default='0.00', min_val=Decimal('0.00'))
+            unit.parking_price = parse_decimal_input(request.POST.get('parking_price'), default='0.00', min_val=Decimal('0.00'))
+        except ValueError:
+            messages.error(request, _('قيم المساحات والأسعار يجب أن تكون أرقاماً صالحة وغير سالبة.'))
+            return redirect('real_estate:unit_update', pk=unit.pk)
         unit.orientation = request.POST.get('orientation', unit.orientation)
         unit.view_type = request.POST.get('view_type', unit.view_type)
         unit.is_corner = bool(request.POST.get('is_corner', False))

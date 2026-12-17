@@ -139,8 +139,8 @@ class ReceiptVoucherListView(LoginRequiredMixin, SmartPermissionRequiredMixin, U
         
         # فلترة حسب المخزن
         warehouse_id = self.request.GET.get('warehouse')
-        if warehouse_id:
-            queryset = queryset.filter(warehouse_id=warehouse_id)
+        if warehouse_id and str(warehouse_id).isdigit():
+            queryset = queryset.filter(warehouse_id=int(warehouse_id))
         
         # فلترة حسب الحالة
         status = self.request.GET.get('status')
@@ -303,7 +303,8 @@ class ReceiptVoucherDetailView(LoginRequiredMixin, SmartPermissionRequiredMixin,
     permission_required = 'product.view_inventorymovement'
     
     def get_queryset(self):
-        return InventoryMovement.objects.filter(voucher_type='receipt')
+        managed_warehouses = DataScopingService.get_managed_warehouses(self.request.user)
+        return InventoryMovement.objects.filter(voucher_type='receipt', warehouse__in=managed_warehouses)
     
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
@@ -350,11 +351,13 @@ class ReceiptVoucherUpdateView(LoginRequiredMixin, SmartPermissionRequiredMixin,
     permission_required = 'product.change_inventorymovement'
 
     def get_queryset(self):
-        # التعديل مسموح فقط على أذون الاستلام غير المعتمدة وغير المعكوسة
+        # التعديل مسموح فقط على أذون الاستلام غير المعتمدة وغير المعكوسة ضمن مخازن المستخدم
+        managed_warehouses = DataScopingService.get_managed_warehouses(self.request.user)
         return InventoryMovement.objects.filter(
             voucher_type='receipt',
             is_approved=False,
-            is_reversed=False
+            is_reversed=False,
+            warehouse__in=managed_warehouses,
         )
 
     def get_context_data(self, **kwargs):
@@ -444,8 +447,8 @@ class IssueVoucherListView(LoginRequiredMixin, SmartPermissionRequiredMixin, Uni
             queryset = queryset.filter(warehouse__in=managed_warehouses)
 
         warehouse_id = self.request.GET.get('warehouse')
-        if warehouse_id:
-            queryset = queryset.filter(warehouse_id=warehouse_id)
+        if warehouse_id and str(warehouse_id).isdigit():
+            queryset = queryset.filter(warehouse_id=int(warehouse_id))
         
         status = self.request.GET.get('status')
         if status == 'approved':
@@ -621,7 +624,8 @@ class IssueVoucherDetailView(LoginRequiredMixin, SmartPermissionRequiredMixin, D
     permission_required = 'product.view_inventorymovement'
     
     def get_queryset(self):
-        return InventoryMovement.objects.filter(voucher_type='issue')
+        managed_warehouses = DataScopingService.get_managed_warehouses(self.request.user)
+        return InventoryMovement.objects.filter(voucher_type='issue', warehouse__in=managed_warehouses)
     
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)

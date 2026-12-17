@@ -2,6 +2,7 @@
 Views إدارة أجهزة البصمة
 """
 from .base_imports import *
+from ..decorators import require_hr, hr_manager_required
 from ..models import BiometricDevice, BiometricLog, BiometricSyncLog, Employee, Department
 from ..forms.biometric_forms import BiometricDeviceForm
 from ..bridge_agent_utils import (
@@ -26,6 +27,7 @@ __all__ = [
 
 
 @login_required
+@require_hr
 def biometric_device_list(request):
     """قائمة ماكينات البصمة - جدول موحد"""
     devices = BiometricDevice.objects.select_related('department', 'created_by').all()
@@ -101,6 +103,7 @@ def biometric_device_list(request):
     return render(request, 'hr/biometric/device_list.html', context)
 
 @login_required
+@require_hr
 def biometric_device_detail(request, pk):
     """تفاصيل ماكينة البصمة - محسّن"""
     device = get_object_or_404(BiometricDevice, pk=pk)
@@ -134,6 +137,7 @@ def biometric_device_detail(request, pk):
 
 
 @login_required
+@require_hr
 def biometric_device_logs_ajax(request, pk):
     """جلب سجلات البصمة ديناميكياً حسب العدد المطلوب"""
     device = get_object_or_404(BiometricDevice, pk=pk)
@@ -168,6 +172,7 @@ def biometric_device_logs_ajax(request, pk):
 
 
 @login_required
+@hr_manager_required
 def biometric_device_form(request, pk=None):
     """نموذج موحد لإضافة/تعديل ماكينة بصمة"""
     from django.urls import reverse
@@ -222,6 +227,7 @@ def biometric_device_form(request, pk=None):
 
 
 @login_required
+@hr_manager_required
 def biometric_device_delete(request, pk):
     """حذف ماكينة البصمة"""
     device = get_object_or_404(BiometricDevice, pk=pk)
@@ -257,6 +263,7 @@ def biometric_device_delete(request, pk):
 
 
 @login_required
+@hr_manager_required
 def biometric_device_test(request, pk):
     """اختبار الاتصال بالماكينة - AJAX Modal"""
     from ..bridge_agent_utils import test_device_connection
@@ -290,6 +297,7 @@ def biometric_device_test(request, pk):
 
 
 @login_required
+@hr_manager_required
 def biometric_agent_setup(request, pk):
     """صفحة إرشادات إعداد Bridge Agent"""
     device = get_object_or_404(BiometricDevice, pk=pk)
@@ -303,6 +311,7 @@ def biometric_agent_setup(request, pk):
 
 
 @login_required
+@hr_manager_required
 def biometric_device_download_agent(request, pk):
     """تحميل ملف إعدادات Bridge Agent"""
     from ..bridge_agent_utils import generate_agent_config, create_agent_zip_package, create_download_response
@@ -327,6 +336,7 @@ def biometric_device_download_agent(request, pk):
 
 
 @login_required
+@require_hr
 def biometric_log_list(request):
     """قائمة سجلات البصمات - مع pagination"""
     from django.core.paginator import Paginator, EmptyPage, PageNotAnInteger

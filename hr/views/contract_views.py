@@ -5,7 +5,7 @@ Views إدارة العقود - النظام الموحد
 from .base_imports import *
 from ..models import Contract, Employee, Department, SalaryComponent, ContractSalaryComponent
 from ..models.contract import ContractDocument, ContractAmendment, ContractIncrease
-from ..decorators import can_manage_contracts, hr_manager_required, _is_hr_manager
+from ..decorators import can_manage_contracts, hr_manager_required, _is_hr_manager, require_hr
 from django.core.exceptions import PermissionDenied
 from django.utils.translation import gettext_lazy as _
 from ..services.unified_contract_service import UnifiedContractService
@@ -803,6 +803,7 @@ def contract_increase_cancel(request, increase_id):
 
 
 @login_required
+@require_hr
 def contract_expiring(request):
     """العقود قرب الانتهاء"""
     expiry_date = date.today() + timedelta(days=60)
@@ -1599,6 +1600,7 @@ def contract_optimize_components(request, employee_id):
 
 
 @login_required
+@can_manage_contracts
 def contract_components_unified(request, employee_id):
     """صفحة بنود الراتب الموحدة (من contract_unified_views)"""
     

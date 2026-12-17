@@ -9,7 +9,7 @@ UnitBookingService - محرك حجز الوحدات وإدارة التزامن 
 import uuid
 import datetime
 import logging
-from decimal import Decimal
+from decimal import Decimal, InvalidOperation
 from django.db import transaction, models
 from django.utils import timezone
 from django.core.exceptions import ValidationError
@@ -795,7 +795,8 @@ class UnitBookingService:
                     commission_rate=broker_commission_rate,
                     user=user,
                     ceo_override_token=ceo_override_token,
-                    ceo_override_reason=ceo_override_reason or ""
+                    ceo_override_reason=ceo_override_reason or "",
+                    booking_id=locked_booking.id,
                 )
 
             # 6. إنشاء أمر تشطيب ملحق وخطة سداد مستقلة عند اختيار هيكلة فصل التشطيب
@@ -907,7 +908,17 @@ class UnitBookingService:
                 target_status = UnitBooking.BookingStatus.CANCELLED_FORFEITED
             else:
                 if has_deposit:
-                    deduction = min(Decimal(str(approved_deduction_fees or '0.00')), eff_deposit)
+                    try:
+                        raw_deduction = Decimal(
+                            str(approved_deduction_fees if approved_deduction_fees not in (None, '') else '0.00')
+                        )
+                    except (InvalidOperation, ValueError, TypeError):
+                        raise BookingValidationError(_("قيمة المصاريف الإدارية المخصومة غير صالحة."))
+                    if not raw_deduction.is_finite() or raw_deduction < Decimal('0.00'):
+                        raise BookingValidationError(
+                            _("لا يمكن أن تكون قيمة المصاريف الإدارية المخصومة سالبة أو غير صالحة.")
+                        )
+                    deduction = min(raw_deduction, eff_deposit)
                     net_refundable = max(Decimal('0.00'), eff_deposit - deduction)
 
                     settlement = locked_booking.active_cancellation_settlement

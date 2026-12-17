@@ -4,6 +4,7 @@ from django.shortcuts import render, get_object_or_404, redirect
 from django.views import View
 from django.contrib.auth.mixins import LoginRequiredMixin
 from django.urls import reverse
+from django.utils.http import url_has_allowed_host_and_scheme
 from django.utils.translation import gettext_lazy as _
 from django.core.paginator import Paginator
 from django.contrib import messages
@@ -12,7 +13,20 @@ from django.db.models import Q, Sum
 from users.mixins import SmartPermissionRequiredMixin
 from real_estate.models import RealEstateBroker, BrokerCommission, PropertyContract
 from real_estate.services.broker_service import BrokerCommissionService
+from real_estate.views.validation_helpers import parse_decimal_input
 from financial.models.chart_of_accounts import ChartOfAccounts
+
+
+def _safe_referer_redirect(request, fallback_url):
+    """إعادة التوجيه للرابط المرجعي فقط إذا كان من نفس النطاق الموثوق."""
+    referer = request.META.get('HTTP_REFERER', '')
+    if referer and url_has_allowed_host_and_scheme(
+        referer,
+        allowed_hosts={request.get_host()},
+        require_https=request.is_secure(),
+    ):
+        return redirect(referer)
+    return redirect(fallback_url)
 
 
 class BrokerListView(LoginRequiredMixin, SmartPermissionRequiredMixin, View):
@@ -169,7 +183,16 @@ class BrokerCreateView(LoginRequiredMixin, SmartPermissionRequiredMixin, View):
         phone = request.POST.get('phone', '').strip()
         email = request.POST.get('email', '').strip()
         contact_person = request.POST.get('contact_person', '').strip()
-        commission_rate = Decimal(str(request.POST.get('default_commission_rate', '2.50') or '2.50'))
+        try:
+            commission_rate = parse_decimal_input(
+                request.POST.get('default_commission_rate'),
+                default='2.50',
+                min_val=Decimal('0.00'),
+                max_val=Decimal('100.00'),
+            )
+        except ValueError:
+            messages.error(request, _('نسبة العمولة يجب أن تكون بين 0 و 100.'))
+            return redirect('real_estate:broker_create')
         account_id = request.POST.get('financial_account')
         notes = request.POST.get('notes', '').strip()
 
@@ -242,7 +265,16 @@ class BrokerUpdateView(LoginRequiredMixin, SmartPermissionRequiredMixin, View):
         broker.phone = request.POST.get('phone', '').strip()
         broker.email = request.POST.get('email', '').strip()
         broker.contact_person = request.POST.get('contact_person', '').strip()
-        broker.default_commission_rate = Decimal(str(request.POST.get('default_commission_rate', '2.50') or '2.50'))
+        try:
+            broker.default_commission_rate = parse_decimal_input(
+                request.POST.get('default_commission_rate'),
+                default='2.50',
+                min_val=Decimal('0.00'),
+                max_val=Decimal('100.00'),
+            )
+        except ValueError:
+            messages.error(request, _('نسبة العمولة يجب أن تكون بين 0 و 100.'))
+            return redirect('real_estate:broker_update', pk=broker.pk)
         broker.is_active = request.POST.get('is_active') == 'on' or request.POST.get('is_active') == '1'
 
         account_id = request.POST.get('financial_account')
@@ -329,7 +361,9 @@ class BrokerCommissionEvaluateView(LoginRequiredMixin, SmartPermissionRequiredMi
             messages.success(request, _('تم تقييم استحقاق شرائح العمولة بنجاح وفق متحصلات العقد.'))
         except Exception as e:
             messages.error(request, str(e))
-        return redirect(request.META.get('HTTP_REFERER') or reverse('real_estate:broker_detail', kwargs={'pk': commission.broker.pk}))
+        return _safe_referer_redirect(
+            request, reverse('real_estate:broker_detail', kwargs={'pk': commission.broker.pk})
+        )
 
 
 class BrokerCommissionPayoutView(LoginRequiredMixin, SmartPermissionRequiredMixin, View):
@@ -345,7 +379,9 @@ class BrokerCommissionPayoutView(LoginRequiredMixin, SmartPermissionRequiredMixi
 
         if not account_id:
             messages.error(request, _('يرجى اختيار حساب الخزينة أو البنك لصرف العمولة.'))
-            return redirect(request.META.get('HTTP_REFERER') or reverse('real_estate:broker_detail', kwargs={'pk': commission.broker.pk}))
+            return _safe_referer_redirect(
+            request, reverse('real_estate:broker_detail', kwargs={'pk': commission.broker.pk})
+        )
 
         payment_account = get_object_or_404(ChartOfAccounts, pk=account_id)
 
@@ -363,7 +399,9 @@ class BrokerCommissionPayoutView(LoginRequiredMixin, SmartPermissionRequiredMixi
         except Exception as e:
             messages.error(request, str(e))
 
-        return redirect(request.META.get('HTTP_REFERER') or reverse('real_estate:broker_detail', kwargs={'pk': commission.broker.pk}))
+        return _safe_referer_redirect(
+            request, reverse('real_estate:broker_detail', kwargs={'pk': commission.broker.pk})
+        )
 
 
 class BrokerAssignContractView(LoginRequiredMixin, SmartPermissionRequiredMixin, View):

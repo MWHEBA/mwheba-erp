@@ -8,6 +8,7 @@ from django.contrib import messages
 from django.urls import reverse_lazy, reverse
 from django.http import JsonResponse, HttpResponseRedirect
 from django.template.loader import render_to_string
+from django.utils.html import format_html
 from django.utils.translation import gettext_lazy as _
 from django.db.models import Q, Sum, Count
 from django.core.paginator import Paginator
@@ -360,11 +361,17 @@ class OrderDetailView(LoginRequiredMixin, SmartPermissionRequiredMixin, DetailVi
 
         # رأس الصفحة ومسار التنقل الموحد
         context['page_title'] = order.title or _('تفاصيل طلب التسعير')
-        customer_link_html = f'<a href="{customer_url}" class="text-primary fw-bold text-decoration-none hover-primary" title="{_("عرض بيانات العميل")}"><i class="fas fa-user me-1"></i>{order.customer_display_name}</a>'
-        context['page_subtitle'] = _('العميل: %(customer)s | تاريخ الطلب: %(date)s') % {
-            'customer': customer_link_html,
-            'date': order.order_date
-        }
+        customer_link_html = format_html(
+            '<a href="{}" class="text-primary fw-bold text-decoration-none hover-primary" title="{}"><i class="fas fa-user me-1"></i>{}</a>',
+            customer_url,
+            _("عرض بيانات العميل"),
+            order.customer_display_name,
+        )
+        context['page_subtitle'] = format_html(
+            'العميل: {} | تاريخ الطلب: {}',
+            customer_link_html,
+            order.order_date,
+        )
         context['page_icon'] = 'fas fa-print'
         context['breadcrumb_items'] = [
             {'title': _('الرئيسية'), 'url': reverse('core:dashboard'), 'icon': 'fa-home'},
@@ -1483,10 +1490,20 @@ class DashboardView(LoginRequiredMixin, SmartPermissionRequiredMixin, TemplateVi
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
-        total_orders = PrintingOrder.objects.filter(is_active=True).count()
-        pending_orders = PrintingOrder.objects.filter(status='pending', is_active=True).count()
-        completed_orders = PrintingOrder.objects.filter(status='completed', is_active=True).count()
-        total_rev = PrintingOrder.objects.filter(is_active=True).aggregate(t=Sum('final_price'))['t'] or Decimal('0.00')
+        orders_qs = PrintingOrder.objects.filter(is_active=True)
+        user = self.request.user
+        if not (
+            user.is_superuser
+            or getattr(user, 'is_admin', False)
+            or getattr(user, 'is_financial_manager', False)
+            or user.has_perm('printing_pricing.view_all_orders')
+        ):
+            orders_qs = orders_qs.filter(created_by=user)
+
+        total_orders = orders_qs.count()
+        pending_orders = orders_qs.filter(status='pending').count()
+        completed_orders = orders_qs.filter(status='completed').count()
+        total_rev = orders_qs.aggregate(t=Sum('final_price'))['t'] or Decimal('0.00')
 
         context['stats'] = {
             'total_orders': total_orders,
@@ -1494,7 +1511,7 @@ class DashboardView(LoginRequiredMixin, SmartPermissionRequiredMixin, TemplateVi
             'completed_orders': completed_orders,
             'total_revenue': total_rev
         }
-        context['recent_orders'] = PrintingOrder.objects.filter(is_active=True).select_related('customer').order_by('-created_at')[:10]
+        context['recent_orders'] = orders_qs.select_related('customer').order_by('-created_at')[:10]
         context['page_title'] = 'لوحة التحكم - تسعير المطبوعات'
         context['page_subtitle'] = 'مؤشرات الأداء ومقايسات الطباعة والهدايا'
         context['page_icon'] = 'fas fa-chart-line'
@@ -1534,11 +1551,21 @@ def calculate_order_cost(request, pk):
         return JsonResponse({'success': False, 'error': _('طريقة غير مسموحة')})
     
     try:
+        if not (
+            request.user.is_superuser
+            or getattr(request.user, 'is_admin', False)
+            or request.user.has_perm('printing_pricing.change_printingorder')
+        ):
+            return JsonResponse({'success': False, 'error': _('غير مصرح لك بحساب أو تحديث تكلفة الطلب')}, status=403)
+
         order = get_object_or_404(PrintingOrder, pk=pk, is_active=True)
-        
+
         # التحقق من الصلاحية (IDOR)
         if not _has_order_permission(request.user, order):
             return JsonResponse({'success': False, 'error': _('غير مصرح لك بحساب تكلفة هذا الطلب')}, status=403)
+
+        if order.status in ('approved', 'completed', 'cancelled'):
+            return JsonResponse({'success': False, 'error': _('لا يمكن إعادة حساب تكلفة طلب معتمد أو مكتمل')}, status=409)
         
         from ..services import OrderAnatomyPersistenceService
         
@@ -1597,7 +1624,11 @@ def approve_order(request, pk):
         order = get_object_or_404(PrintingOrder, pk=pk, is_active=True)
         
         # منع الاعتماد الذاتي للمندوب العادي، واشتراط صلاحية المشرف أو المدير المالي
-        is_manager = request.user.is_superuser or getattr(request.user, 'is_financial_manager', False) or request.user.is_staff
+        is_manager = (
+            request.user.is_superuser
+            or getattr(request.user, 'is_admin', False)
+            or getattr(request.user, 'is_financial_manager', False)
+        )
         has_change_perm = request.user.has_perm('printing_pricing.change_printingorder')
         
         # إذا كان المستخدم هو منشئ الطلب وليس مديراً/مشرفاً، يُمنع من الاعتماد الذاتي
@@ -1655,7 +1686,7 @@ def duplicate_order(request, pk):
         original_order = get_object_or_404(PrintingOrder, pk=pk, is_active=True)
         
         # التحقق من صلاحية الإضافة والعرض
-        can_add = request.user.is_superuser or request.user.has_perm('printing_pricing.add_pricingorder')
+        can_add = request.user.is_superuser or request.user.has_perm('printing_pricing.add_printingorder')
         if not can_add:
             return JsonResponse({'success': False, 'error': _('غير مصرح لك بإنشاء أو نسخ طلبات التسعير')}, status=403)
 

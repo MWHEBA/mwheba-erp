@@ -97,6 +97,7 @@ def _serialize_analysis_data(analysis):
 
 
 @login_required
+@hr_manager_required
 def test_connection_internal(request):
     """صفحة اختبار الاتصال الداخلية"""
     return render(request, 'test_connection_internal.html')

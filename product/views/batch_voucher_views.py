@@ -1,7 +1,9 @@
 """
 Views للأذون الجماعية (Batch Vouchers)
 """
+from decimal import Decimal, InvalidOperation
 from django.contrib.auth.mixins import LoginRequiredMixin, PermissionRequiredMixin
+from django.core.exceptions import PermissionDenied
 from django.views.generic import ListView, CreateView, UpdateView, DetailView, View
 from django.shortcuts import get_object_or_404, redirect
 from django.contrib import messages
@@ -11,11 +13,43 @@ from django.http import JsonResponse
 from django.utils import timezone
 from core.utils import UnifiedPaginationMixin
 from product.models import BatchVoucher, BatchVoucherItem, Product, Category, Warehouse
+from users.services.data_scoping_service import DataScopingService
 import logging
 from product.forms import BatchVoucherForm
 from product.services.batch_voucher_service import BatchVoucherService
 
 logger = logging.getLogger(__name__)
+
+
+def _parse_batch_voucher_items(request):
+    """استخراج بنود الإذن الجماعي مع التحقق من صحة الكميات والتكاليف غير السالبة."""
+    product_ids = request.POST.getlist('product[]')
+    quantities = request.POST.getlist('quantity[]')
+    unit_costs = request.POST.getlist('unit_cost[]')
+    if not unit_costs:
+        unit_costs = request.POST.getlist('unit_price[]')
+
+    valid_items = []
+    for pid, qty, cost in zip(product_ids, quantities, unit_costs):
+        if not (pid and qty and str(pid).isdigit()):
+            continue
+        try:
+            qty_dec = Decimal(str(qty).replace(',', '').strip())
+            cost_val = Decimal(str(cost).replace(',', '').strip()) if cost and str(cost).strip() else Decimal('0')
+        except (ValueError, TypeError, InvalidOperation):
+            continue
+        if not qty_dec.is_finite() or qty_dec <= 0:
+            continue
+        if not cost_val.is_finite() or cost_val < Decimal('0'):
+            return None, 'تكلفة الوحدة يجب أن تكون رقماً موجباً أو صفراً'
+        valid_items.append({
+            'product_id': int(pid),
+            'quantity': int(qty_dec),
+            'unit_cost': cost_val,
+        })
+    if not valid_items:
+        return None, 'يرجى إضافة بند واحد على الأقل مع تحديد المنتج والكمية'
+    return valid_items, None
 
 
 class BatchVoucherListView(UnifiedPaginationMixin, LoginRequiredMixin, PermissionRequiredMixin, ListView):
@@ -47,8 +81,8 @@ class BatchVoucherListView(UnifiedPaginationMixin, LoginRequiredMixin, Permissio
             queryset = queryset.filter(voucher_type=voucher_type)
         if status:
             queryset = queryset.filter(status=status)
-        if warehouse_id:
-            queryset = queryset.filter(warehouse_id=warehouse_id)
+        if warehouse_id and str(warehouse_id).isdigit():
+            queryset = queryset.filter(warehouse_id=int(warehouse_id))
         
         return queryset
     
@@ -90,9 +124,8 @@ class BatchVoucherCreateView(LoginRequiredMixin, PermissionRequiredMixin, Create
 
     def get_form(self, form_class=None):
         form = super().get_form(form_class)
-        from users.services.data_scoping_service import DataScopingService
         managed_warehouses = DataScopingService.get_managed_warehouses(self.request.user)
-        if managed_warehouses is not None and managed_warehouses.exists() and 'warehouse' in form.fields:
+        if 'warehouse' in form.fields:
             form.fields['warehouse'].queryset = managed_warehouses
         return form
 
@@ -163,30 +196,9 @@ class BatchVoucherCreateView(LoginRequiredMixin, PermissionRequiredMixin, Create
         if not form.is_valid():
             return self.form_invalid(form)
 
-        product_ids = request.POST.getlist('product[]')
-        quantities = request.POST.getlist('quantity[]')
-        unit_costs = request.POST.getlist('unit_cost[]')
-        if not unit_costs:
-            unit_costs = request.POST.getlist('unit_price[]')
-
-        # تجميع البنود الصالحة
-        valid_items = []
-        for pid, qty, cost in zip(product_ids, quantities, unit_costs):
-            if pid and qty:
-                try:
-                    qty_val = int(float(str(qty).replace(',', '')))
-                    cost_val = float(str(cost).replace(',', '')) if cost else 0.0
-                    if qty_val > 0:
-                        valid_items.append({
-                            'product_id': int(pid),
-                            'quantity': qty_val,
-                            'unit_cost': cost_val,
-                        })
-                except (ValueError, TypeError):
-                    continue
-
-        if not valid_items:
-            form.add_error(None, 'يرجى إضافة بند واحد على الأقل مع تحديد المنتج والكمية')
+        valid_items, error_msg = _parse_batch_voucher_items(request)
+        if error_msg:
+            form.add_error(None, error_msg)
             return self.form_invalid(form)
 
         voucher = form.save(commit=False)
@@ -215,6 +227,17 @@ class BatchVoucherUpdateView(LoginRequiredMixin, PermissionRequiredMixin, Update
     form_class = BatchVoucherForm
     template_name = 'product/batch_vouchers/batch_voucher_form.html'
     permission_required = 'product.change_batchvoucher'
+
+    def get_queryset(self):
+        managed_warehouses = DataScopingService.get_managed_warehouses(self.request.user)
+        return BatchVoucher.objects.filter(warehouse__in=managed_warehouses)
+
+    def get_form(self, form_class=None):
+        form = super().get_form(form_class)
+        managed_warehouses = DataScopingService.get_managed_warehouses(self.request.user)
+        if 'warehouse' in form.fields:
+            form.fields['warehouse'].queryset = managed_warehouses
+        return form
 
     def dispatch(self, request, *args, **kwargs):
         obj = self.get_object()
@@ -263,29 +286,9 @@ class BatchVoucherUpdateView(LoginRequiredMixin, PermissionRequiredMixin, Update
         if not form.is_valid():
             return self.form_invalid(form)
 
-        product_ids = request.POST.getlist('product[]')
-        quantities = request.POST.getlist('quantity[]')
-        unit_costs = request.POST.getlist('unit_cost[]')
-        if not unit_costs:
-            unit_costs = request.POST.getlist('unit_price[]')
-
-        valid_items = []
-        for pid, qty, cost in zip(product_ids, quantities, unit_costs):
-            if pid and qty:
-                try:
-                    qty_val = int(float(str(qty).replace(',', '')))
-                    cost_val = float(str(cost).replace(',', '')) if cost else 0.0
-                    if qty_val > 0:
-                        valid_items.append({
-                            'product_id': int(pid),
-                            'quantity': qty_val,
-                            'unit_cost': cost_val,
-                        })
-                except (ValueError, TypeError):
-                    continue
-
-        if not valid_items:
-            form.add_error(None, 'يرجى إضافة بند واحد على الأقل مع تحديد المنتج والكمية')
+        valid_items, error_msg = _parse_batch_voucher_items(request)
+        if error_msg:
+            form.add_error(None, error_msg)
             return self.form_invalid(form)
 
         voucher = form.save(commit=False)
@@ -316,7 +319,8 @@ class BatchVoucherDetailView(LoginRequiredMixin, PermissionRequiredMixin, Detail
     permission_required = 'product.view_batchvoucher'
     
     def get_queryset(self):
-        return BatchVoucher.objects.select_related(
+        managed_warehouses = DataScopingService.get_managed_warehouses(self.request.user)
+        return BatchVoucher.objects.filter(warehouse__in=managed_warehouses).select_related(
             'warehouse', 'target_warehouse', 'created_by', 'updated_by', 'approved_by', 'journal_entry'
         ).prefetch_related('items__product', 'items__inventory_movement')
     
@@ -395,9 +399,8 @@ class BatchVoucherApproveView(LoginRequiredMixin, PermissionRequiredMixin, View)
         voucher = get_object_or_404(BatchVoucher, pk=pk)
         is_ajax = request.headers.get('x-requested-with') == 'XMLHttpRequest' or request.headers.get('Accept') == 'application/json'
         
-        from users.services.data_scoping_service import DataScopingService
         managed_warehouses = DataScopingService.get_managed_warehouses(request.user)
-        if managed_warehouses is not None and managed_warehouses.exists() and voucher.warehouse not in managed_warehouses:
+        if not managed_warehouses.filter(pk=voucher.warehouse_id).exists():
             err_msg = 'غير مصرح لك باعتماد أذون لمخزن غير مسند إليك'
             if is_ajax:
                 return JsonResponse({'success': False, 'error': err_msg}, status=403)
@@ -437,6 +440,12 @@ class BatchVoucherDeleteView(LoginRequiredMixin, PermissionRequiredMixin, View):
         voucher = get_object_or_404(BatchVoucher, pk=pk)
         service = BatchVoucherService()
         is_ajax = request.headers.get('x-requested-with') == 'XMLHttpRequest'
+        managed_warehouses = DataScopingService.get_managed_warehouses(request.user)
+        if not managed_warehouses.filter(pk=voucher.warehouse_id).exists():
+            err_msg = 'غير مصرح لك بحذف أذون لمخزن غير مسند إليك'
+            if is_ajax:
+                return JsonResponse({'success': False, 'error': err_msg}, status=403)
+            raise PermissionDenied(err_msg)
         
         try:
             voucher_number = voucher.voucher_number
@@ -458,12 +467,20 @@ class GetProductCostView(LoginRequiredMixin, View):
     """API للحصول على تكلفة المنتج"""
     
     def get(self, request):
+        from .main_views import _can_view_cost_data, _has_any_perm
+
+        if not (
+            _can_view_cost_data(request.user)
+            and _has_any_perm(request.user, ('product.view_product',))
+        ):
+            return JsonResponse({'error': 'غير مصرح لك بالاطلاع على تكلفة المنتج'}, status=403)
+
         product_id = request.GET.get('product_id')
-        if not product_id:
-            return JsonResponse({'error': 'product_id مطلوب'}, status=400)
+        if not product_id or not str(product_id).isdigit():
+            return JsonResponse({'error': 'product_id مطلوب ويجب أن يكون رقماً صحيحاً'}, status=400)
         
         try:
-            product = Product.objects.get(id=product_id)
+            product = Product.objects.get(id=int(product_id))
             return JsonResponse({
                 'unit_cost': float(product.cost_price),
                 'product_name': product.name,

@@ -2,6 +2,7 @@
 Views الجزاءات والمكافآت
 """
 from .base_imports import *
+from ..decorators import require_hr, hr_manager_required
 from ..models import PenaltyReward, Employee
 from ..forms.penalty_reward_forms import PenaltyRewardForm
 from hr.services.penalty_reward_service import PenaltyRewardService
@@ -28,6 +29,7 @@ __all__ = [
 
 
 @login_required
+@require_hr
 def penalty_reward_list(request):
     """قائمة الجزاءات والمكافآت"""
     qs = PenaltyReward.objects.select_related(
@@ -93,6 +95,7 @@ def penalty_reward_list(request):
 
 
 @login_required
+@hr_manager_required
 def penalty_reward_create(request):
     """إنشاء جزاء/مكافأة - يُستدعى من المودال عبر AJAX"""
     if request.method == 'POST':
@@ -132,6 +135,7 @@ def penalty_reward_create(request):
 
 
 @login_required
+@require_hr
 def penalty_reward_detail(request, pk):
     """تفاصيل الجزاء/المكافأة"""
     pr = get_object_or_404(
@@ -164,6 +168,7 @@ def penalty_reward_detail(request, pk):
 
 
 @login_required
+@hr_manager_required
 def penalty_reward_edit(request, pk):
     """تعديل جزاء/مكافأة - يُستدعى من المودال"""
     pr = get_object_or_404(PenaltyReward, pk=pk)
@@ -192,6 +197,7 @@ def penalty_reward_edit(request, pk):
 
 
 @login_required
+@hr_manager_required
 @require_POST
 def penalty_reward_delete(request, pk):
     """حذف جزاء/مكافأة"""
@@ -207,6 +213,7 @@ def penalty_reward_delete(request, pk):
 
 
 @login_required
+@hr_manager_required
 @require_POST
 def penalty_reward_approve(request, pk):
     """اعتماد الجزاء/المكافأة عبر AJAX"""
@@ -220,10 +227,11 @@ def penalty_reward_approve(request, pk):
         return JsonResponse({'success': False, 'message': str(e.message)})
     except Exception as e:
         logger.exception(f"خطأ في اعتماد جزاء/مكافأة: {e}")
-        return JsonResponse({'success': False, 'message': str(e)})
+        return JsonResponse({'success': False, 'message': 'حدث خطأ أثناء اعتماد الطلب'}, status=500)
 
 
 @login_required
+@hr_manager_required
 @require_POST
 def penalty_reward_reject(request, pk):
     """رفض الجزاء/المكافأة عبر AJAX"""
@@ -237,4 +245,4 @@ def penalty_reward_reject(request, pk):
         return JsonResponse({'success': False, 'message': str(e.message)})
     except Exception as e:
         logger.exception(f"خطأ في رفض جزاء/مكافأة: {e}")
-        return JsonResponse({'success': False, 'message': str(e)})
+        return JsonResponse({'success': False, 'message': 'حدث خطأ أثناء رفض الطلب'}, status=500)

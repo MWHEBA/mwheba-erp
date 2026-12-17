@@ -19,7 +19,10 @@ class DepartmentSerializer(serializers.ModelSerializer):
             'id', 'code', 'name_ar', 'name_en', 'description',
             'parent', 'manager', 'is_active', 'created_at', 'updated_at'
         ]
-        read_only_fields = ['created_at', 'updated_at']
+        read_only_fields = [
+            'created_at', 'updated_at', 'status', 'approved_by',
+            'payment_date', 'deducted', 'deduction_month',
+        ]
 
 
 class JobTitleSerializer(serializers.ModelSerializer):
@@ -33,7 +36,10 @@ class JobTitleSerializer(serializers.ModelSerializer):
             'department', 'department_name', 'responsibilities',
             'requirements', 'is_active', 'created_at', 'updated_at'
         ]
-        read_only_fields = ['created_at', 'updated_at']
+        read_only_fields = [
+            'created_at', 'updated_at', 'status', 'approved_by',
+            'payment_date', 'deducted', 'deduction_month',
+        ]
 
 
 class EmployeeSerializer(serializers.ModelSerializer):
@@ -174,7 +180,10 @@ class EmployeeSerializer(serializers.ModelSerializer):
             'termination_reason', 'biometric_user_id', 'photo', 'created_by', 'created_at', 'updated_at',
             'shift'
         ]
-        read_only_fields = ['created_at', 'updated_at', 'age', 'years_of_service', 'full_name_ar']
+        read_only_fields = [
+            'created_at', 'updated_at', 'age', 'years_of_service', 'full_name_ar',
+            'user', 'status', 'termination_date', 'termination_reason', 'created_by',
+        ]
 
 
 class ShiftSerializer(serializers.ModelSerializer):
@@ -216,7 +225,10 @@ class LeaveTypeSerializer(serializers.ModelSerializer):
             'is_paid', 'requires_approval', 'requires_document',
             'is_active', 'created_at', 'updated_at'
         ]
-        read_only_fields = ['created_at', 'updated_at']
+        read_only_fields = [
+            'created_at', 'updated_at', 'status', 'approved_by',
+            'payment_date', 'deducted', 'deduction_month',
+        ]
 
 
 class LeaveBalanceSerializer(serializers.ModelSerializer):
@@ -231,7 +243,7 @@ class LeaveBalanceSerializer(serializers.ModelSerializer):
             'year', 'total_days', 'used_days', 'remaining_days',
             'created_at', 'updated_at'
         ]
-        read_only_fields = ['created_at', 'updated_at', 'remaining_days']
+        read_only_fields = ['created_at', 'updated_at', 'used_days', 'remaining_days']
 
 
 class LeaveSerializer(serializers.ModelSerializer):
@@ -247,9 +259,11 @@ class LeaveSerializer(serializers.ModelSerializer):
             'start_date', 'end_date', 'days_count', 'reason', 'attachment',
             'status', 'requested_at', 'approved_by', 'approved_by_name',
             'approved_at', 'reviewed_by', 'reviewed_at', 'review_notes',
-            'created_at', 'updated_at'
         ]
-        read_only_fields = ['created_at', 'updated_at', 'requested_at', 'days_count']
+        read_only_fields = [
+            'requested_at', 'days_count',
+            'status', 'approved_by', 'approved_at', 'reviewed_by', 'reviewed_at', 'review_notes',
+        ]
 
 
 class PayrollSerializer(serializers.ModelSerializer):
@@ -273,7 +287,8 @@ class PayrollSerializer(serializers.ModelSerializer):
         ]
         read_only_fields = [
             'created_at', 'updated_at', 'processed_at',
-            'total_additions', 'total_deductions', 'gross_salary', 'net_salary'
+            'total_additions', 'total_deductions', 'gross_salary', 'net_salary',
+            'status', 'processed_by', 'approved_by', 'approved_at', 'journal_entry', 'payment_date',
         ]
 
 
@@ -286,8 +301,10 @@ class AdvanceSerializer(serializers.ModelSerializer):
         model = Advance
         fields = [
             'id', 'employee', 'employee_name', 'amount', 'reason',
-            'request_date', 'status', 'approved_by', 'approved_by_name',
-            'payment_date', 'deducted', 'deduction_month', 'notes',
-            'created_at', 'updated_at'
+            'requested_at', 'status', 'approved_by', 'approved_by_name', 'approved_at',
+            'payment_date', 'remaining_amount', 'deduction_start_month', 'notes',
         ]
-        read_only_fields = ['created_at', 'updated_at']
+        read_only_fields = [
+            'requested_at', 'status', 'approved_by', 'approved_at',
+            'payment_date', 'remaining_amount', 'deduction_start_month',
+        ]

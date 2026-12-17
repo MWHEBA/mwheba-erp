@@ -44,7 +44,7 @@ urlpatterns = [
     path("<int:pk>/update-currency-prices/", views.update_currency_prices, name="update_currency_prices"),
     
     # AJAX endpoints for bundle components
-    path("api/available-products/", views.get_available_products_ajax, name="get_available_products_ajax"),
+    path("api/bundle-available-products/", views.get_available_products_ajax, name="get_available_products_ajax"),
     path("api/product-info/<int:product_id>/", views.get_product_info_ajax, name="get_product_info_ajax"),
     path("api/subcategories/", views.get_subcategories_ajax, name="get_subcategories"),
     path("api/add-image/", views.add_product_image, name="add_product_image"),

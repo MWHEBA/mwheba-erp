@@ -12,6 +12,7 @@ from django.contrib.auth.decorators import login_required
 from django.contrib import messages
 from django.urls import reverse
 from django.http import JsonResponse
+from django.utils.html import format_html
 from django.utils.translation import gettext_lazy as _
 from django.db import transaction
 from django.db.models import Q
@@ -151,9 +152,16 @@ def payroll_list(request):
         }
         if payroll.financial_subcategory:
             badge_class = SUBCATEGORY_BADGE_COLORS.get(payroll.financial_subcategory.code, 'soft-badge-secondary')
-            payroll.financial_category_display = f'<span class="soft-badge {badge_class}">{payroll.financial_subcategory.name}</span>'
+            payroll.financial_category_display = format_html(
+                '<span class="soft-badge {}">{}</span>',
+                badge_class,
+                payroll.financial_subcategory.name,
+            )
         elif payroll.financial_category:
-            payroll.financial_category_display = f'<span class="soft-badge soft-badge-secondary">{payroll.financial_category.name}</span>'
+            payroll.financial_category_display = format_html(
+                '<span class="soft-badge soft-badge-secondary">{}</span>',
+                payroll.financial_category.name,
+            )
         else:
             payroll.financial_category_display = '<span class="text-muted">غير محدد</span>'
         
@@ -826,45 +834,44 @@ def advance_detail(request, pk):
 
 
 @login_required
+@require_POST
 @require_permission('hr.change_advance')
 def advance_approve(request, pk):
     """اعتماد السلفة"""
     from django.http import JsonResponse
     from django.utils import timezone
     
-    advance = get_object_or_404(Advance, pk=pk)
-    
-    if advance.status != 'pending':
-        if request.headers.get('X-Requested-With') == 'XMLHttpRequest':
-            return JsonResponse({'success': False, 'message': 'هذه السلفة تم معالجتها مسبقاً'})
-        messages.warning(request, 'هذه السلفة تم معالجتها مسبقاً')
-        return redirect('hr:advance_detail', pk=pk)
-    
-    if request.method == 'POST':
-        try:
-            with transaction.atomic():
-                advance.status = 'approved'
-                advance.approved_by = request.user
-                advance.approved_at = timezone.now()
-                advance.save()
-                
-                msg = f'تم اعتماد السلفة بنجاح - سيتم خصم {advance.installment_amount:,.0f} جنيه شهرياً لمدة {advance.installments_count} شهر'
+    try:
+        with transaction.atomic():
+            advance = get_object_or_404(Advance.objects.select_for_update(), pk=pk)
+
+            if advance.status != 'pending':
                 if request.headers.get('X-Requested-With') == 'XMLHttpRequest':
-                    return JsonResponse({'success': True, 'message': msg})
-                messages.success(request, msg)
+                    return JsonResponse({'success': False, 'message': 'هذه السلفة تم معالجتها مسبقاً'}, status=400)
+                messages.warning(request, 'هذه السلفة تم معالجتها مسبقاً')
                 return redirect('hr:advance_detail', pk=pk)
-                
-        except Exception as e:
-            logger.exception(f"خطأ في اعتماد السلفة {pk}: {str(e)}")
+
+            advance.status = 'approved'
+            advance.approved_by = request.user
+            advance.approved_at = timezone.now()
+            advance.save()
+            
+            msg = f'تم اعتماد السلفة بنجاح - سيتم خصم {advance.installment_amount:,.0f} جنيه شهرياً لمدة {advance.installments_count} شهر'
             if request.headers.get('X-Requested-With') == 'XMLHttpRequest':
-                return JsonResponse({'success': False, 'message': f'حدث خطأ: {str(e)}'})
-            messages.error(request, f'حدث خطأ أثناء اعتماد السلفة: {str(e)}')
+                return JsonResponse({'success': True, 'message': msg})
+            messages.success(request, msg)
             return redirect('hr:advance_detail', pk=pk)
-    
-    return redirect('hr:advance_detail', pk=pk)
+            
+    except Exception as e:
+        logger.exception(f"خطأ في اعتماد السلفة {pk}: {str(e)}")
+        if request.headers.get('X-Requested-With') == 'XMLHttpRequest':
+            return JsonResponse({'success': False, 'message': 'حدث خطأ أثناء اعتماد السلفة'}, status=500)
+        messages.error(request, 'حدث خطأ أثناء اعتماد السلفة')
+        return redirect('hr:advance_detail', pk=pk)
 
 
 @login_required
+@require_POST
 @can_pay_payroll
 def advance_pay(request, pk):
     """صرف السلفة - تحويل الحالة من approved إلى paid مع إنشاء القيد المحاسبي"""
@@ -873,79 +880,83 @@ def advance_pay(request, pk):
     from ..services.advance_service import AdvanceService
     from financial.models import ChartOfAccounts
 
-    advance = get_object_or_404(Advance, pk=pk)
+    payment_date_str = request.POST.get('payment_date')
+    payment_account_code = request.POST.get('payment_account')
 
-    if advance.status != 'approved':
+    if not payment_account_code:
         if request.headers.get('X-Requested-With') == 'XMLHttpRequest':
-            return JsonResponse({'success': False, 'message': 'يمكن صرف السلف المعتمدة فقط'})
-        messages.warning(request, 'يمكن صرف السلف المعتمدة فقط')
+            return JsonResponse({'success': False, 'message': 'يجب اختيار حساب الصرف (الخزينة/البنك)'}, status=400)
+        messages.error(request, 'يجب اختيار حساب الصرف')
         return redirect('hr:advance_detail', pk=pk)
 
-    if request.method == 'POST':
-        try:
-            payment_date_str = request.POST.get('payment_date')
-            payment_account_code = request.POST.get('payment_account')
+    payment_account = ChartOfAccounts.objects.filter(
+        code=payment_account_code, is_active=True
+    ).first()
+    if not payment_account:
+        if request.headers.get('X-Requested-With') == 'XMLHttpRequest':
+            return JsonResponse({'success': False, 'message': 'حساب الصرف غير موجود'}, status=400)
+        messages.error(request, 'حساب الصرف غير موجود')
+        return redirect('hr:advance_detail', pk=pk)
 
-            if not payment_account_code:
+    try:
+        with transaction.atomic():
+            advance = get_object_or_404(Advance.objects.select_for_update(), pk=pk)
+
+            if advance.status != 'approved':
                 if request.headers.get('X-Requested-With') == 'XMLHttpRequest':
-                    return JsonResponse({'success': False, 'message': 'يجب اختيار حساب الصرف (الخزينة/البنك)'})
-                messages.error(request, 'يجب اختيار حساب الصرف')
+                    return JsonResponse({'success': False, 'message': 'يمكن صرف السلف المعتمدة فقط'}, status=400)
+                messages.warning(request, 'يمكن صرف السلف المعتمدة فقط')
                 return redirect('hr:advance_detail', pk=pk)
 
-            payment_account = ChartOfAccounts.objects.filter(
-                code=payment_account_code, is_active=True
-            ).first()
-            if not payment_account:
-                if request.headers.get('X-Requested-With') == 'XMLHttpRequest':
-                    return JsonResponse({'success': False, 'message': 'حساب الصرف غير موجود'})
-                messages.error(request, 'حساب الصرف غير موجود')
-                return redirect('hr:advance_detail', pk=pk)
+            advance.status = 'paid'
+            advance.payment_date = (
+                datetime.strptime(payment_date_str, '%Y-%m-%d').date()
+                if payment_date_str else timezone.localdate()
+            )
+            advance.save(update_fields=['status', 'payment_date'])
 
-            with transaction.atomic():
-                advance.status = 'paid'
-                advance.payment_date = (
-                    datetime.strptime(payment_date_str, '%Y-%m-%d').date()
-                    if payment_date_str else timezone.localdate()
-                )
-                advance.save(update_fields=['status', 'payment_date'])
+            # إنشاء القيد المحاسبي
+            AdvanceService.create_disbursement_journal_entry(
+                advance=advance,
+                payment_account=payment_account,
+                created_by=request.user,
+            )
 
-                # إنشاء القيد المحاسبي
-                AdvanceService.create_disbursement_journal_entry(
-                    advance=advance,
-                    payment_account=payment_account,
-                    created_by=request.user,
-                )
+        msg = f'تم صرف السلفة بنجاح - سيبدأ الخصم من شهر {advance.deduction_start_month.strftime("%Y-%m")}'
+        if request.headers.get('X-Requested-With') == 'XMLHttpRequest':
+            return JsonResponse({'success': True, 'message': msg})
+        messages.success(request, msg)
+        return redirect('hr:advance_detail', pk=pk)
 
-            msg = f'تم صرف السلفة بنجاح - سيبدأ الخصم من شهر {advance.deduction_start_month.strftime("%Y-%m")}'
-            if request.headers.get('X-Requested-With') == 'XMLHttpRequest':
-                return JsonResponse({'success': True, 'message': msg})
-            messages.success(request, msg)
-            return redirect('hr:advance_detail', pk=pk)
-
-        except Exception as e:
-            logger.exception(f"خطأ في صرف السلفة {pk}: {str(e)}")
-            if request.headers.get('X-Requested-With') == 'XMLHttpRequest':
-                return JsonResponse({'success': False, 'message': f'حدث خطأ: {str(e)}'})
-            messages.error(request, f'حدث خطأ أثناء صرف السلفة: {str(e)}')
-            return redirect('hr:advance_detail', pk=pk)
-
-    return redirect('hr:advance_detail', pk=pk)
+    except Exception as e:
+        logger.exception(f"خطأ في صرف السلفة {pk}: {str(e)}")
+        if request.headers.get('X-Requested-With') == 'XMLHttpRequest':
+            return JsonResponse({'success': False, 'message': 'حدث خطأ أثناء صرف السلفة'}, status=500)
+        messages.error(request, 'حدث خطأ أثناء صرف السلفة')
+        return redirect('hr:advance_detail', pk=pk)
 
 
 @login_required
+@require_POST
 @require_permission('hr.change_advance')
 def advance_reject(request, pk):
     """رفض السلفة"""
     from django.http import JsonResponse
-    
-    advance = get_object_or_404(Advance, pk=pk)
-    if request.method == 'POST':
+
+    with transaction.atomic():
+        advance = get_object_or_404(Advance.objects.select_for_update(), pk=pk)
+        if advance.status != 'pending':
+            if request.headers.get('X-Requested-With') == 'XMLHttpRequest':
+                return JsonResponse({'success': False, 'message': 'يمكن رفض السلف المعلقة فقط'}, status=400)
+            messages.warning(request, 'يمكن رفض السلف المعلقة فقط')
+            return redirect('hr:advance_detail', pk=pk)
+
         advance.status = 'rejected'
-        advance.save()
-        if request.headers.get('X-Requested-With') == 'XMLHttpRequest':
-            return JsonResponse({'success': True, 'message': 'تم رفض السلفة'})
-        messages.success(request, 'تم رفض السلفة')
-        return redirect('hr:advance_detail', pk=pk)
+        advance.save(update_fields=['status'])
+
+    if request.headers.get('X-Requested-With') == 'XMLHttpRequest':
+        return JsonResponse({'success': True, 'message': 'تم رفض السلفة'})
+    messages.success(request, 'تم رفض السلفة')
     return redirect('hr:advance_detail', pk=pk)
 
 

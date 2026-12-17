@@ -11,14 +11,21 @@ logger = logging.getLogger(__name__)
 class IsHRStaff(permissions.BasePermission):
     """
     صلاحية الوصول لموارد HR - تعتمد على نظام الأدوار والصلاحيات المخصص
-    تستخدم has_perm() اللي بيمر على RolePermissionBackend تلقائياً
+    تفصل بين صلاحيات القراءة وصلاحيات الكتابة حسب HTTP method
     """
-    hr_permissions = [
-        'view_employee', 'add_employee', 'change_employee', 'delete_employee',
-        'view_attendance', 'change_attendance',
-        'view_leave', 'add_leave', 'change_leave',
-        'view_payroll', 'change_payroll',
-        'view_advance', 'add_advance', 'change_advance',
+    view_permissions = [
+        'view_employee', 'view_attendance', 'view_leave',
+        'view_payroll', 'view_advance',
+    ]
+    add_permissions = [
+        'add_employee', 'add_leave', 'add_advance', 'can_manage_employees',
+    ]
+    change_permissions = [
+        'change_employee', 'change_attendance', 'change_leave',
+        'change_payroll', 'change_advance', 'can_manage_employees',
+    ]
+    delete_permissions = [
+        'delete_employee', 'can_manage_employees',
     ]
 
     def has_permission(self, request, view):
@@ -26,8 +33,18 @@ class IsHRStaff(permissions.BasePermission):
             return False
         if request.user.is_superuser or getattr(request.user, 'is_admin', False):
             return True
-        # يكفي أي صلاحية HR واحدة للوصول
-        return any(request.user.has_perm(f'hr.{perm}') for perm in self.hr_permissions)
+        if request.method in permissions.SAFE_METHODS:
+            return any(
+                request.user.has_perm(f'hr.{perm}')
+                for perm in (*self.view_permissions, *self.add_permissions, *self.change_permissions)
+            )
+        if request.method == 'POST':
+            return any(request.user.has_perm(f'hr.{perm}') for perm in self.add_permissions)
+        if request.method in ('PUT', 'PATCH'):
+            return any(request.user.has_perm(f'hr.{perm}') for perm in self.change_permissions)
+        if request.method == 'DELETE':
+            return any(request.user.has_perm(f'hr.{perm}') for perm in self.delete_permissions)
+        return False
 
 
 class IsHRManager(permissions.BasePermission):
@@ -47,9 +64,7 @@ class IsHRManager(permissions.BasePermission):
 
 class CanViewEmployee(permissions.BasePermission):
     """
-    صلاحية عرض بيانات الموظفين
-    للقراءة: view_employee
-    للكتابة: change_employee أو add_employee
+    صلاحية إدارة بيانات الموظفين مع فصل كامل حسب HTTP method
     """
     def has_permission(self, request, view):
         if not request.user.is_authenticated:
@@ -58,10 +73,13 @@ class CanViewEmployee(permissions.BasePermission):
             return True
         if request.method in permissions.SAFE_METHODS:
             return request.user.has_perm('hr.view_employee')
-        return (
-            request.user.has_perm('hr.change_employee') or
-            request.user.has_perm('hr.add_employee')
-        )
+        if request.method == 'POST':
+            return request.user.has_perm('hr.add_employee')
+        if request.method in ('PUT', 'PATCH'):
+            return request.user.has_perm('hr.change_employee')
+        if request.method == 'DELETE':
+            return request.user.has_perm('hr.delete_employee')
+        return False
 
 
 class IsEmployeeOrHR(permissions.BasePermission):
@@ -94,16 +112,39 @@ class CanApproveLeave(permissions.BasePermission):
 
 class CanProcessPayroll(permissions.BasePermission):
     """
-    صلاحية معالجة الرواتب
+    صلاحية معالجة الرواتب - تفصل بين العرض والمعالجة
     """
     def has_permission(self, request, view):
         if not request.user.is_authenticated:
             return False
         if request.user.is_superuser or getattr(request.user, 'is_admin', False):
             return True
+        if request.method in permissions.SAFE_METHODS:
+            return (
+                request.user.has_perm('hr.view_payroll') or
+                request.user.has_perm('hr.can_process_payroll')
+            )
         return (
-            request.user.has_perm('hr.view_payroll') or
+            request.user.has_perm('hr.can_process_payroll') or
             request.user.has_perm('hr.change_payroll')
+        )
+
+
+class IsHRReadOnlyOrManager(permissions.BasePermission):
+    """
+    صلاحية قراءة لقوائم HR المرجعية للمصادقين، وتعديل/حذف لمديري HR فقط
+    """
+    def has_permission(self, request, view):
+        if not request.user.is_authenticated:
+            return False
+        if request.method in permissions.SAFE_METHODS:
+            return True
+        if request.user.is_superuser or getattr(request.user, 'is_admin', False):
+            return True
+        return (
+            request.user.has_perm('hr.can_manage_employees') or
+            request.user.has_perm('hr.change_employee') or
+            request.user.has_perm('hr.delete_employee')
         )
 
 

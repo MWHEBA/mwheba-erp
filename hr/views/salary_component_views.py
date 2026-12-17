@@ -5,7 +5,7 @@ from django.shortcuts import render, get_object_or_404, redirect
 from django.contrib.auth.decorators import login_required
 from django.contrib import messages
 from django.http import JsonResponse
-from django.views.decorators.http import require_http_methods
+from django.views.decorators.http import require_http_methods, require_POST
 from django.utils.decorators import method_decorator
 from django.views import View
 from django.contrib.auth.mixins import LoginRequiredMixin
@@ -14,12 +14,17 @@ from hr.models import Employee, SalaryComponent, SalaryComponentTemplate, Contra
 from hr.forms.salary_component_forms import UnifiedSalaryComponentForm
 from hr.services import SalaryComponentService
 from hr.services.component_classification_service import ComponentClassificationService
+from hr.decorators import can_view_salaries, hr_manager_required, _is_hr_manager, _deny_access
 from datetime import date
 from decimal import Decimal
 import json
+import logging
+
+logger = logging.getLogger(__name__)
 
 
 @login_required
+@can_view_salaries
 def employee_salary_components(request, employee_id):
     """عرض بنود راتب الموظف - منفصلة حسب المصدر"""
     employee = get_object_or_404(Employee, pk=employee_id)
@@ -60,6 +65,22 @@ def employee_salary_components(request, employee_id):
         'component_type', 'order'
     )
     
+    can_edit_components = _is_hr_manager(request.user) or request.user.has_perm('hr.can_process_payroll')
+    header_buttons = []
+    if can_edit_components:
+        header_buttons.append({
+            'onclick': 'openUnifiedModal()',
+            'icon': 'fa-plus',
+            'text': 'إضافة بند جديد',
+            'class': 'btn-primary'
+        })
+    header_buttons.append({
+        'url': reverse('hr:employee_detail', kwargs={'pk': employee_id}),
+        'icon': 'fa-arrow-right',
+        'text': 'رجوع',
+        'class': 'btn-secondary'
+    })
+
     context = {
         'employee': employee,
         'active_contract': active_contract,
@@ -88,20 +109,7 @@ def employee_salary_components(request, employee_id):
         'page_title': f'بنود راتب {employee.get_full_name_ar()}',
         'page_subtitle': 'إدارة المستحقات والاستقطاعات',
         'page_icon': 'fas fa-money-bill-wave',
-        'header_buttons': [
-            {
-                'onclick': 'openUnifiedModal()',
-                'icon': 'fa-plus',
-                'text': 'إضافة بند جديد',
-                'class': 'btn-primary'
-            },
-            {
-                'url': reverse('hr:employee_detail', kwargs={'pk': employee_id}),
-                'icon': 'fa-arrow-right',
-                'text': 'رجوع',
-                'class': 'btn-secondary'
-            }
-        ],
+        'header_buttons': header_buttons,
         'breadcrumb_items': [
             {'title': 'الرئيسية', 'url': reverse('core:dashboard'), 'icon': 'fas fa-home'},
             {'title': 'الموارد البشرية', 'url': reverse('hr:employee_list'), 'icon': 'fas fa-users'},
@@ -118,6 +126,23 @@ def employee_salary_components(request, employee_id):
 
 class UnifiedSalaryComponentView(LoginRequiredMixin, View):
     """View موحد لإدارة بنود الراتب"""
+
+    def dispatch(self, request, *args, **kwargs):
+        if not request.user.is_authenticated:
+            return self.handle_no_permission()
+        user = request.user
+        is_writer = _is_hr_manager(user) or user.has_perm('hr.can_process_payroll')
+        if request.method in ('GET', 'HEAD', 'OPTIONS'):
+            can_read = (
+                is_writer
+                or user.has_perm('hr.view_payroll')
+                or user.has_perm('hr.view_employee')
+            )
+            if not can_read:
+                return _deny_access(request, 'ليس لديك صلاحية عرض بنود الراتب')
+        elif not is_writer:
+            return _deny_access(request, 'ليس لديك صلاحية تعديل بنود الراتب')
+        return super().dispatch(request, *args, **kwargs)
     
     def get(self, request, employee_id, component_id=None):
         """عرض النموذج الموحد"""
@@ -204,43 +229,50 @@ class UnifiedSalaryComponentView(LoginRequiredMixin, View):
         )
         
         if form.is_valid():
-            try:
-                # حفظ البند
-                saved_component = form.save()
-                
-                # رسالة النجاح
-                action = 'تحديث' if is_edit else 'إضافة'
-                success_message = f'تم {action} بند "{saved_component.name}" بنجاح'
-                
-                # استجابة AJAX
+            amount = form.cleaned_data.get('amount')
+            if amount is not None and (not amount.is_finite() or amount < Decimal('0')):
+                invalid_msg = 'قيمة المبلغ يجب أن تكون رقماً موجباً أو صفراً'
                 if request.headers.get('X-Requested-With') == 'XMLHttpRequest':
-                    return JsonResponse({
-                        'success': True,
-                        'message': success_message,
-                        'component_id': saved_component.id,
-                        'component_name': saved_component.name,
-                        'redirect_url': reverse('hr:employee_salary_components', kwargs={'employee_id': employee_id})
-                    })
-                
-                # استجابة عادية
-                messages.success(request, success_message)
-                return redirect('hr:employee_salary_components', employee_id=employee_id)
-                
-            except Exception as e:
-                error_message = f'حدث خطأ أثناء الحفظ: {str(e)}'
-                
-                # استجابة AJAX للخطأ
-                if request.headers.get('X-Requested-With') == 'XMLHttpRequest':
-                    return JsonResponse({
-                        'success': False,
-                        'message': error_message
-                    }, status=400)
-                
-                messages.error(request, error_message)
+                    return JsonResponse({'success': False, 'message': invalid_msg}, status=400)
+                form.add_error('amount', invalid_msg)
+            else:
+                try:
+                    # حفظ البند
+                    saved_component = form.save()
+                    
+                    # رسالة النجاح
+                    action = 'تحديث' if is_edit else 'إضافة'
+                    success_message = f'تم {action} بند "{saved_component.name}" بنجاح'
+                    
+                    # استجابة AJAX
+                    if request.headers.get('X-Requested-With') == 'XMLHttpRequest':
+                        return JsonResponse({
+                            'success': True,
+                            'message': success_message,
+                            'component_id': saved_component.id,
+                            'component_name': saved_component.name,
+                            'redirect_url': reverse('hr:employee_salary_components', kwargs={'employee_id': employee_id})
+                        })
+                    
+                    # استجابة عادية
+                    messages.success(request, success_message)
+                    return redirect('hr:employee_salary_components', employee_id=employee_id)
+                    
+                except Exception:
+                    logger.exception("خطأ أثناء حفظ بند الراتب للموظف %s", employee_id)
+                    error_message = 'حدث خطأ أثناء حفظ بند الراتب'
+                    
+                    # استجابة AJAX للخطأ
+                    if request.headers.get('X-Requested-With') == 'XMLHttpRequest':
+                        return JsonResponse({
+                            'success': False,
+                            'message': error_message
+                        }, status=400)
+                    
+                    messages.error(request, error_message)
         else:
             # أخطاء التحقق
-            print(f"أخطاء النموذج: {form.errors}")
-            print(f"البيانات المرسلة: {request.POST}")
+            logger.debug("أخطاء نموذج بند الراتب: %s", form.errors)
             
             if request.headers.get('X-Requested-With') == 'XMLHttpRequest':
                 return JsonResponse({
@@ -277,6 +309,7 @@ class UnifiedSalaryComponentView(LoginRequiredMixin, View):
 
 
 @login_required
+@can_view_salaries
 @require_http_methods(["POST"])
 def get_template_details(request):
     """جلب تفاصيل قالب معين عبر AJAX"""
@@ -322,6 +355,7 @@ def get_template_details(request):
 
 
 @login_required
+@can_view_salaries
 @require_http_methods(["POST"])
 def get_form_preview(request):
     """إنشاء معاينة للبند قبل الحفظ"""
@@ -402,14 +436,16 @@ def get_form_preview(request):
             }
         })
         
-    except Exception as e:
+    except Exception:
+        logger.exception("خطأ في إنشاء معاينة بند الراتب")
         return JsonResponse({
             'success': False,
-            'message': f'حدث خطأ في إنشاء المعاينة: {str(e)}'
+            'message': 'حدث خطأ في إنشاء المعاينة'
         }, status=500)
 
 
 @login_required
+@can_view_salaries
 @require_http_methods(["POST"])
 def validate_component_name(request):
     """التحقق من عدم تكرار اسم البند للموظف"""
@@ -438,28 +474,32 @@ def validate_component_name(request):
             'message': 'يوجد بند بنفس الاسم بالفعل' if exists else 'الاسم متاح'
         })
         
-    except Exception as e:
+    except Exception:
+        logger.exception("خطأ في التحقق من اسم بند الراتب")
         return JsonResponse({
             'success': False,
-            'message': f'حدث خطأ في التحقق: {str(e)}'
+            'message': 'حدث خطأ في التحقق من الاسم'
         }, status=500)
 
 
 # ==================== النظام القديم (للتوافق) ====================
 
 @login_required
+@hr_manager_required
 def salary_component_create(request, employee_id):
     """إنشاء بند راتب جديد - إعادة توجيه للنظام الموحد"""
     return UnifiedSalaryComponentView.as_view()(request, employee_id)
 
 
 @login_required
+@hr_manager_required
 def salary_component_edit(request, employee_id, component_id):
     """تعديل بند راتب - إعادة توجيه للنظام الموحد"""
     return UnifiedSalaryComponentView.as_view()(request, employee_id, component_id)
 
 
 @login_required
+@hr_manager_required
 def salary_component_delete(request, employee_id, component_id):
     """حذف بند راتب"""
     employee = get_object_or_404(Employee, pk=employee_id)
@@ -526,8 +566,9 @@ def salary_component_delete(request, employee_id, component_id):
                     'action': 'deactivated'
                 })
         
-        except Exception as e:
-            error_message = f'حدث خطأ أثناء حذف البند: {str(e)}'
+        except Exception:
+            logger.exception("خطأ أثناء حذف بند الراتب %s", component_id)
+            error_message = 'حدث خطأ أثناء حذف البند'
             messages.error(request, error_message)
             
             # AJAX response
@@ -535,7 +576,7 @@ def salary_component_delete(request, employee_id, component_id):
                 return JsonResponse({
                     'success': False,
                     'message': error_message
-                })
+                }, status=500)
         
         return redirect('hr:employee_salary_components', employee_id=employee_id)
     
@@ -548,6 +589,8 @@ def salary_component_delete(request, employee_id, component_id):
 
 
 @login_required
+@hr_manager_required
+@require_POST
 def salary_component_toggle_active(request, employee_id, component_id):
     """تفعيل/إلغاء تفعيل بند"""
     if request.method != 'POST':
@@ -579,11 +622,10 @@ def salary_component_toggle_active(request, employee_id, component_id):
 
 
 @login_required
+@hr_manager_required
+@require_POST
 def salary_component_classify(request, employee_id):
     """تصنيف بنود الراتب تلقائياً"""
-    if request.method != 'POST':
-        return JsonResponse({'success': False, 'message': 'طريقة غير مسموحة'}, status=405)
-    
     employee = get_object_or_404(Employee, pk=employee_id)
     
     try:
@@ -594,19 +636,19 @@ def salary_component_classify(request, employee_id):
             'message': f'تم تصنيف {updated_count} بند بنجاح',
             'updated_count': updated_count
         })
-    except Exception as e:
+    except Exception:
+        logger.exception("خطأ أثناء تصنيف بنود الراتب")
         return JsonResponse({
             'success': False,
-            'message': f'حدث خطأ أثناء التصنيف: {str(e)}'
+            'message': 'حدث خطأ أثناء التصنيف'
         }, status=500)
 
 
 @login_required
+@hr_manager_required
+@require_POST
 def salary_component_renew(request, employee_id, component_id):
     """تجديد بند راتب"""
-    if request.method != 'POST':
-        return JsonResponse({'success': False, 'message': 'طريقة غير مسموحة'}, status=405)
-    
     employee = get_object_or_404(Employee, pk=employee_id)
     component = get_object_or_404(
         SalaryComponent,
@@ -621,23 +663,34 @@ def salary_component_renew(request, employee_id, component_id):
             'success': success,
             'message': message
         })
-    except Exception as e:
+    except Exception:
+        logger.exception("خطأ أثناء تجديد بند الراتب %s", component_id)
         return JsonResponse({
             'success': False,
-            'message': f'حدث خطأ أثناء التجديد: {str(e)}'
+            'message': 'حدث خطأ أثناء التجديد'
         }, status=500)
 
 
 @login_required
+@hr_manager_required
+@require_POST
 def salary_component_bulk_renew(request, employee_id):
-    """تجديد جميع البنود القابلة للتجديد"""
-    if request.method != 'POST':
-        return JsonResponse({'success': False, 'message': 'طريقة غير مسموحة'}, status=405)
-    
+    """تجديد جميع البنود القابلة للتجديد للموظف"""
     employee = get_object_or_404(Employee, pk=employee_id)
     
     try:
-        success_count, errors = ComponentClassificationService.bulk_renew_components()
+        renewable_components = [
+            c for c in ComponentClassificationService.get_renewable_components()
+            if c.employee_id == employee.id
+        ]
+        success_count = 0
+        errors = []
+        for component in renewable_components:
+            success, message = ComponentClassificationService.renew_component(component)
+            if success:
+                success_count += 1
+            else:
+                errors.append(f"{component.name}: {message}")
         
         if errors:
             return JsonResponse({
@@ -652,8 +705,9 @@ def salary_component_bulk_renew(request, employee_id):
                 'message': f'تم تجديد {success_count} بند بنجاح',
                 'success_count': success_count
             })
-    except Exception as e:
+    except Exception:
+        logger.exception("خطأ أثناء التجديد الجماعي لبنود الموظف %s", employee_id)
         return JsonResponse({
             'success': False,
-            'message': f'حدث خطأ أثناء التجديد الجماعي: {str(e)}'
+            'message': 'حدث خطأ أثناء التجديد الجماعي'
         }, status=500)

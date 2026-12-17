@@ -13,6 +13,7 @@ from django.utils import timezone
 from django.core.paginator import Paginator
 
 from users.mixins import SmartPermissionRequiredMixin
+from real_estate.views.validation_helpers import sanitize_filename_segment
 from customer.models import Customer
 from real_estate.models import (
     RealEstateProject,
@@ -568,7 +569,8 @@ class TowerSalesBriefExportView(LoginRequiredMixin, SmartPermissionRequiredMixin
             ws.column_dimensions[col_letter].width = max(max_len + 3, 14)
 
         target_slug = data['target_block'].code if data['target_block'] else (data['target_project'].code if data['target_project'] else "portfolio")
-        filename = f"Tower_Sales_Brief_{target_slug}_{timezone.localdate().strftime('%Y%m%d')}.xlsx"
+        safe_slug = sanitize_filename_segment(target_slug, "portfolio")
+        filename = f"Tower_Sales_Brief_{safe_slug}_{timezone.localdate().strftime('%Y%m%d')}.xlsx"
         response = HttpResponse(
             content_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
         )

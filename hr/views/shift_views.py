@@ -2,6 +2,7 @@
 Views إدارة الورديات
 """
 from .base_imports import *
+from ..decorators import require_hr, hr_manager_required
 from ..models import Shift, Employee, Attendance
 from ..forms.attendance_forms import ShiftForm
 
@@ -14,6 +15,7 @@ __all__ = [
 
 
 @login_required
+@require_hr
 def shift_list(request):
     """قائمة الورديات"""
     all_shifts = Shift.objects.prefetch_related('employees').all().order_by('start_time')
@@ -55,6 +57,7 @@ def shift_list(request):
 
 
 @login_required
+@hr_manager_required
 def shift_delete(request, pk):
     """حذف وردية"""
     shift = get_object_or_404(Shift, pk=pk)
@@ -88,6 +91,7 @@ def shift_delete(request, pk):
 
 
 @login_required
+@hr_manager_required
 def shift_assign_employees(request, pk):
     """تعيين موظفين للوردية"""
     shift = get_object_or_404(Shift, pk=pk)
@@ -153,6 +157,7 @@ def shift_assign_employees(request, pk):
 
 
 @login_required
+@hr_manager_required
 def shift_form(request, pk=None):
     """نموذج موحد لإضافة/تعديل وردية"""
     from ..forms.attendance_forms import ShiftForm

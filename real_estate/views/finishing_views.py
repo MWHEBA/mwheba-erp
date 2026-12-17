@@ -11,6 +11,8 @@ from django.db import transaction
 from django import forms
 from django.views.generic import ListView, DetailView, CreateView, UpdateView, TemplateView, View
 from django.contrib.auth.mixins import LoginRequiredMixin
+from users.mixins import SmartPermissionRequiredMixin
+from real_estate.views.validation_helpers import parse_decimal_input
 from django.shortcuts import get_object_or_404, redirect, render
 from django.http import JsonResponse, HttpResponse, HttpResponseForbidden
 from django.urls import reverse, reverse_lazy
@@ -58,13 +60,14 @@ from real_estate.services.finishing_financial_service import (
 logger = logging.getLogger(__name__)
 
 
-class FinishingOrderListView(LoginRequiredMixin, ListView):
+class FinishingOrderListView(LoginRequiredMixin, SmartPermissionRequiredMixin, ListView):
     """
     قائمة أوامر تشطيب وتعديلات الوحدات:
     - تدعم التصفية بالبحث العام، المشروع، والمرحلة الميدانية.
     - بطاقات إحصائية للمؤشرات المالية ومؤشرات التنفيذ.
     - دعم التقليب من السيرفر (SSR Pagination) والتحديث التفاعلي عبر AJAX.
     """
+    permission_required = 'real_estate.view_unitfinishingorder'
     model = UnitFinishingOrder
     template_name = 'real_estate/finishing/finishing_order_list.html'
     context_object_name = 'orders'
@@ -158,11 +161,12 @@ class FinishingOrderListView(LoginRequiredMixin, ListView):
         return super().render_to_response(context, **response_kwargs)
 
 
-class FinishingOrderKanbanView(LoginRequiredMixin, TemplateView):
+class FinishingOrderKanbanView(LoginRequiredMixin, SmartPermissionRequiredMixin, TemplateView):
     """
     لوحة كانبان السداسية المحوكمة لأوامر التشطيب:
     تعرض الطلبات حسب المراحل مع بطاقات الإنجاز والمؤشرات المالية.
     """
+    permission_required = 'real_estate.view_unitfinishingorder'
     template_name = 'real_estate/finishing/finishing_order_kanban.html'
 
     def get_context_data(self, **kwargs):
@@ -191,13 +195,14 @@ class FinishingOrderKanbanView(LoginRequiredMixin, TemplateView):
         return context
 
 
-class FinishingOrderDetailView(LoginRequiredMixin, DetailView):
+class FinishingOrderDetailView(LoginRequiredMixin, SmartPermissionRequiredMixin, DetailView):
     """
     شاشة العرض التفصيلي الشاملة لأمر التشطيب والتعديلات:
     - تفاصيل البنود والمقايسة لكل فراغ معماري.
     - رادار الصمامات الفنية ونقاط التوقف (Hold Points).
     - القيود المالية، الدفعات، وخطة أقساط التشطيب المستقلة.
     """
+    permission_required = 'real_estate.view_unitfinishingorder'
     model = UnitFinishingOrder
     template_name = 'real_estate/finishing/finishing_order_detail.html'
     context_object_name = 'order'
@@ -300,10 +305,11 @@ class FinishingOrderCreateForm(forms.ModelForm):
         return cleaned_data
 
 
-class FinishingOrderCreateView(LoginRequiredMixin, CreateView):
+class FinishingOrderCreateView(LoginRequiredMixin, SmartPermissionRequiredMixin, CreateView):
     """
     إنشاء أمر تشطيب وتعديل جديد
     """
+    permission_required = 'real_estate.add_unitfinishingorder'
     model = UnitFinishingOrder
     form_class = FinishingOrderCreateForm
     template_name = 'real_estate/finishing/finishing_order_form.html'
@@ -340,10 +346,11 @@ class FinishingOrderCreateView(LoginRequiredMixin, CreateView):
         return reverse('real_estate:finishing_order_detail', kwargs={'pk': self.object.pk})
 
 
-class FinishingOrderPrintView(LoginRequiredMixin, DetailView):
+class FinishingOrderPrintView(LoginRequiredMixin, SmartPermissionRequiredMixin, DetailView):
     """
     طباعة كراسة ومقايسة مواصفات التشطيب الرسمية A4 للعميل
     """
+    permission_required = 'real_estate.view_unitfinishingorder'
     model = UnitFinishingOrder
     template_name = 'real_estate/finishing/finishing_order_print.html'
     context_object_name = 'order'
@@ -366,10 +373,11 @@ class FinishingOrderPrintView(LoginRequiredMixin, DetailView):
         return context
 
 
-class FinishingCatalogView(LoginRequiredMixin, TemplateView):
+class FinishingCatalogView(LoginRequiredMixin, SmartPermissionRequiredMixin, TemplateView):
     """
     دليل كتالوج الخامات والمواصفات وباقات التشطيب
     """
+    permission_required = 'real_estate.view_unitfinishingorder'
     template_name = 'real_estate/finishing/finishing_catalog_settings.html'
 
     def get_context_data(self, **kwargs):
@@ -430,8 +438,13 @@ class ApiRecordHydrostaticTestView(LoginRequiredMixin, View):
         workspace_id = request.POST.get('workspace_id')
         workspace = get_object_or_404(FinishingWorkspace, pk=workspace_id)
         test_type = request.POST.get('test_type', 'WATER_PROOFING')
-        duration_hours = int(request.POST.get('duration_hours', 48))
-        pressure_bar = Decimal(request.POST.get('pressure_bar', '0.00'))
+        try:
+            duration_hours = int(request.POST.get('duration_hours', 48))
+            if duration_hours <= 0 or duration_hours > 720:
+                raise ValueError("invalid duration")
+            pressure_bar = parse_decimal_input(request.POST.get('pressure_bar', '0.00'), min_val=Decimal('0.00'))
+        except (ValueError, TypeError):
+            return JsonResponse({'success': False, 'message': _("قيم الفحص الهيدروستاتيكي غير صالحة.")}, status=400)
         is_passed = request.POST.get('is_passed') == 'true'
         consultant_name = request.POST.get('consultant_name', '')
         notes = request.POST.get('notes', '')
@@ -453,13 +466,14 @@ class ApiRecordHydrostaticTestView(LoginRequiredMixin, View):
         })
 
 
-class FinishingOrderWizardView(LoginRequiredMixin, DetailView):
+class FinishingOrderWizardView(LoginRequiredMixin, SmartPermissionRequiredMixin, DetailView):
     """
     ساحر مقايسة الفراغات والمعمارية المزدوج (Architectural Dimension & BOQ Wizard):
     - حاسبة أبعاد هندسية للغرفة (L x W x H) وتفريغ مسطحات الأرضيات والأسقف والحوائط والفتحات.
     - إضافة وتعديل وحذف بنود المقايسة المسعرة مع شريط الملخص المالي اللحظي.
     - توليد خطة أقساط التشطيب المستقلة بمرونة.
     """
+    permission_required = 'real_estate.view_unitfinishingorder'
     model = UnitFinishingOrder
     template_name = 'real_estate/finishing/finishing_order_wizard.html'
     context_object_name = 'order'
@@ -468,8 +482,10 @@ class FinishingOrderWizardView(LoginRequiredMixin, DetailView):
         context = super().get_context_data(**kwargs)
         order = self.object
 
-        # Auto-provision default workspaces if project has none (الوقاية من الشاشات البيضاء)
-        workspaces = FinishingPricingService.provision_default_workspaces(order.unit.project)
+        # منع الكتابة التلقائية في قاعدة البيانات أثناء GET لغير المصرح لهم بالتعديل
+        workspaces = FinishingWorkspace.objects.filter(project=order.unit.project)
+        if not workspaces.exists() and self.request.user.has_perm('real_estate.change_unitfinishingorder'):
+            workspaces = FinishingPricingService.provision_default_workspaces(order.unit.project)
         context['workspaces'] = workspaces
 
         context['breadcrumb_items'] = [
@@ -535,9 +551,9 @@ class ApiAddFinishingOrderItemView(LoginRequiredMixin, View):
             return JsonResponse({'success': False, 'message': _("تصنيف العمل إلزامي.")}, status=400)
 
         try:
-            quantity = Decimal(quantity_str)
-            unit_price = Decimal(unit_price_str)
-            scrap_rate = Decimal(scrap_rate_str)
+            quantity = parse_decimal_input(quantity_str, default='1.00', min_val=Decimal('0.01'), allow_zero=False)
+            unit_price = parse_decimal_input(unit_price_str, default='0.00', min_val=Decimal('0.00'))
+            scrap_rate = parse_decimal_input(scrap_rate_str, default='0.00', min_val=Decimal('0.00'), max_val=Decimal('100.00'))
         except (ValueError, TypeError, InvalidOperation):
             return JsonResponse({'success': False, 'message': _("قيم الأرقام والأسعار غير صالحة.")}, status=400)
 
@@ -633,6 +649,10 @@ class ApiGenerateFinishingInstallmentsView(LoginRequiredMixin, View):
         try:
             number_of_installments = int(request.POST.get('number_of_installments', 4))
             frequency_months = int(request.POST.get('frequency_months', 3))
+            if number_of_installments < 1 or number_of_installments > 120:
+                raise ValueError("installments out of bounds")
+            if frequency_months < 1 or frequency_months > 24:
+                raise ValueError("frequency out of bounds")
             start_date_str = request.POST.get('start_date')
             start_date = timezone.datetime.strptime(start_date_str, '%Y-%m-%d').date() if start_date_str else timezone.now().date()
         except (ValueError, TypeError):

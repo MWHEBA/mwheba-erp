@@ -644,7 +644,9 @@ class PayrollService:
         import logging
         
         logger = logging.getLogger(__name__)
-        
+        from ..models import Payroll
+        payroll = Payroll.objects.select_for_update().get(pk=payroll.pk)
+
         # التحقق من الحالة
         if payroll.status != 'calculated':
             raise ValueError('يجب أن تكون قسيمة الراتب محسوبة للاعتماد')
@@ -1378,7 +1380,9 @@ class PayrollService:
         import logging
         
         logger = logging.getLogger(__name__)
-        
+        from ..models import Payroll
+        payroll = Payroll.objects.select_for_update().get(pk=payroll.pk)
+
         # التحقق من الحالة
         if payroll.status != 'approved':
             raise ValueError('يجب اعتماد قسيمة الراتب أولاً قبل الدفع')

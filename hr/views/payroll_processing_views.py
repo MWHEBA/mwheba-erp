@@ -213,13 +213,14 @@ def process_monthly_payrolls(request):
 
 
 @login_required
+@require_POST
 @require_permission('hr.can_process_payroll')
 def calculate_single_payroll(request, employee_id):
     """حساب راتب موظف واحد"""
     from hr.services.payroll_gateway_service import HRPayrollGatewayService
     
     employee = get_object_or_404(Employee, id=employee_id)
-    month_str = request.GET.get('month')
+    month_str = request.POST.get('month') or request.GET.get('month')
     
     try:
         month_date = date.fromisoformat(month_str + '-01')

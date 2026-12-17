@@ -32,6 +32,9 @@ class BridgeSyncThrottle(AnonRateThrottle):
     rate = '30/min'
 
 
+MAX_BIOMETRIC_BATCH_SIZE = 1000
+
+
 class BridgeAgentAuthentication(BaseAuthentication):
     """
     Custom authentication for Bridge Agent API
@@ -39,24 +42,30 @@ class BridgeAgentAuthentication(BaseAuthentication):
     def authenticate(self, request):
         auth_header = request.headers.get('Authorization', '') or request.META.get('HTTP_AUTHORIZATION', '')
         agent_code = request.data.get('agent_code')
-
         body_secret = request.data.get('agent_secret', '')
 
         if not auth_header.startswith('Bearer ') and not body_secret:
             raise AuthenticationFailed('Invalid authorization header format')
 
-        if not agent_code:
+        if not agent_code or not isinstance(agent_code, str):
             raise AuthenticationFailed('Agent code is required')
 
-        agent_secret = auth_header[7:] if auth_header.startswith('Bearer ') else body_secret
-        
+        if auth_header.startswith('Bearer '):
+            agent_secret = auth_header[7:]
+        else:
+            logger.warning("Deprecated: bridge agent %s authenticated with body agent_secret; use Authorization: Bearer.", agent_code)
+            agent_secret = body_secret
+
+        if not isinstance(agent_secret, str) or not agent_secret:
+            raise AuthenticationFailed('Invalid agent credentials')
+
         valid_agents = getattr(settings, 'BRIDGE_AGENTS', {})
         
         if agent_code not in valid_agents:
             logger.warning(f"Invalid agent code attempted: {agent_code}")
             raise AuthenticationFailed('Invalid agent credentials')
         
-        expected_secret = valid_agents[agent_code]
+        expected_secret = str(valid_agents[agent_code])
         
         if not hmac.compare_digest(expected_secret, agent_secret):
             logger.warning(f"Invalid secret for agent: {agent_code}")
@@ -119,15 +128,32 @@ def biometric_bridge_sync(request):
     """
     agent_code = request.auth
     records = request.data.get('records', [])
-    
+
+    if not isinstance(records, list):
+        return Response({'error': 'records must be a list'}, status=400)
+    if len(records) > MAX_BIOMETRIC_BATCH_SIZE:
+        return Response(
+            {'error': f'Batch size exceeds maximum allowed ({MAX_BIOMETRIC_BATCH_SIZE})'},
+            status=400,
+        )
+
     device_identifier = request.data.get('device_code') or agent_code
     try:
         device = BiometricDevice.objects.get(device_code=device_identifier)
     except BiometricDevice.DoesNotExist:
         try:
             device = BiometricDevice.objects.get(id=int(device_identifier))
-        except (ValueError, BiometricDevice.DoesNotExist):
+        except (ValueError, TypeError, BiometricDevice.DoesNotExist):
             return Response({'error': 'Device not found for this agent'}, status=404)
+
+    allowed_devices = getattr(settings, 'BRIDGE_AGENT_ALLOWED_DEVICES', {}).get(agent_code, [])
+    if device.device_code != agent_code and device.device_code not in allowed_devices:
+        logger.warning(
+            "Agent %s attempted unauthorized sync for device %s",
+            agent_code,
+            device.device_code,
+        )
+        return Response({'error': 'Agent not authorized for this device'}, status=403)
     
     device.last_connection = timezone.now()
     device.status = 'active'

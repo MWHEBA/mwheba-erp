@@ -2,6 +2,7 @@
 Views إدارة المسميات الوظيفية
 """
 from .base_imports import *
+from ..decorators import require_hr, hr_manager_required
 from ..models import JobTitle, Department
 from ..forms.employee_forms import JobTitleForm
 
@@ -13,6 +14,7 @@ __all__ = [
 
 
 @login_required
+@require_hr
 def job_title_list(request):
     """قائمة المسميات الوظيفية"""
     from django.urls import reverse
@@ -56,6 +58,7 @@ def job_title_list(request):
 
 
 @login_required
+@hr_manager_required
 def job_title_delete(request, pk):
     """حذف مسمى وظيفي"""
     job_title = get_object_or_404(JobTitle, pk=pk)
@@ -93,6 +96,7 @@ def job_title_delete(request, pk):
 
 
 @login_required
+@hr_manager_required
 def job_title_form(request, pk=None):
     """نموذج موحد لإضافة/تعديل مسمى وظيفي"""
     job_title = get_object_or_404(JobTitle, pk=pk) if pk else None

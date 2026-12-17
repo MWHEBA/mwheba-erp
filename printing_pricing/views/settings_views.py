@@ -916,7 +916,7 @@ class PieceSizeDeleteView(AjaxDeleteMixin, LoginRequiredMixin, DeleteView):
 @login_required
 def settings_home(request):
     """الصفحة الرئيسية للإعدادات"""
-    if not (request.user.is_superuser or getattr(request.user, 'is_admin', False) or getattr(request.user, 'is_staff', False) or request.user.has_perm('printing_pricing.manage_pricing_settings')):
+    if not (request.user.is_superuser or getattr(request.user, 'is_admin', False) or request.user.has_perm('printing_pricing.manage_pricing_settings')):
         from django.core.exceptions import PermissionDenied
         raise PermissionDenied(_("غير مصرح لك بالوصول إلى هذه الصفحة."))
     from django.urls import reverse

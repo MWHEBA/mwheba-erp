@@ -264,6 +264,8 @@ class TestPhase2MatrixAndContractParity:
         UnitBookingService.review_booking_sales(booking.id, s['user_reviewer'])
         UnitBookingService.confirm_booking_audit(booking.id, s['user_auditor'])
 
+        from real_estate.services.broker_service import BrokerCommissionService
+
         # Convert to contract with 6 monthly installments & broker
         contract = UnitBookingService.convert_booking_to_contract(
             booking_id=booking.id,
@@ -275,7 +277,9 @@ class TestPhase2MatrixAndContractParity:
             first_installment_date=timezone.localdate() + datetime.timedelta(days=30),
             broker=s['broker'],
             broker_commission_rate=Decimal('3.00'),
-            ceo_override_token="APPROVED_BY_CEO"
+            ceo_override_token=BrokerCommissionService.generate_booking_ceo_override_token(
+                booking.id, s['broker'].id
+            ),
         )
 
         assert contract.status == PropertyContract.ContractStatus.ACTIVE

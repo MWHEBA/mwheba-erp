@@ -2,6 +2,7 @@
 Views إدارة الإجازات الرسمية — كل العمليات POST ترجع للـ list
 """
 from .base_imports import *
+from ..decorators import require_hr, hr_manager_required
 from ..models import OfficialHoliday
 from ..forms.official_holiday_form import OfficialHolidayForm
 
@@ -52,6 +53,7 @@ def _get_list_context(year):
 
 
 @login_required
+@require_hr
 def official_holiday_list(request):
     """قائمة الإجازات الرسمية"""
     year = request.GET.get('year', date.today().year)
@@ -64,6 +66,7 @@ def official_holiday_list(request):
 
 
 @login_required
+@hr_manager_required
 def official_holiday_create(request):
     """إضافة إجازة رسمية — POST فقط من المودال"""
     year = date.today().year
@@ -84,6 +87,7 @@ def official_holiday_create(request):
 
 
 @login_required
+@hr_manager_required
 def official_holiday_update(request, pk):
     """تعديل إجازة رسمية — POST فقط من المودال"""
     holiday = get_object_or_404(OfficialHoliday, pk=pk)
@@ -104,6 +108,7 @@ def official_holiday_update(request, pk):
 
 
 @login_required
+@hr_manager_required
 def official_holiday_delete(request, pk):
     """حذف إجازة رسمية — POST فقط من SweetAlert"""
     holiday = get_object_or_404(OfficialHoliday, pk=pk)
@@ -118,6 +123,7 @@ def official_holiday_delete(request, pk):
 
 
 @login_required
+@hr_manager_required
 @require_POST
 def official_holiday_toggle(request, pk):
     """تفعيل/تعطيل إجازة رسمية"""

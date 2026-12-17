@@ -108,7 +108,10 @@ def payroll_line_update(request, line_pk):
     # تحديث القيمة
     if 'amount' in data:
         try:
-            line.amount = Decimal(str(data['amount']))
+            parsed_amount = Decimal(str(data['amount']))
+            if not parsed_amount.is_finite() or parsed_amount < Decimal('0'):
+                return _error('قيمة المبلغ يجب أن تكون رقماً موجباً أو صفراً')
+            line.amount = parsed_amount
         except (InvalidOperation, ValueError):
             return _error('قيمة المبلغ غير صالحة')
 
@@ -177,8 +180,8 @@ def payroll_line_add(request, pk):
 
     try:
         amount = Decimal(str(data.get('amount', 0)))
-        if amount < 0:
-            return _error('المبلغ لا يمكن أن يكون سالباً')
+        if not amount.is_finite() or amount < Decimal('0'):
+            return _error('قيمة المبلغ يجب أن تكون رقماً موجباً أو صفراً')
     except (InvalidOperation, ValueError):
         return _error('قيمة المبلغ غير صالحة')
 

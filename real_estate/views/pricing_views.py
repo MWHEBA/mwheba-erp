@@ -10,6 +10,7 @@ from django.urls import reverse
 from django.utils.translation import gettext_lazy as _
 
 from users.mixins import SmartPermissionRequiredMixin
+from real_estate.views.validation_helpers import parse_decimal_input
 from utils.logs import create_log
 from real_estate.models.project import RealEstateProject
 from real_estate.models.pricing import UnitPricingMatrixConfig
@@ -58,22 +59,25 @@ class ProjectPricingView(LoginRequiredMixin, SmartPermissionRequiredMixin, View)
         project = get_object_or_404(RealEstateProject, id=project_id)
 
         try:
-            base_meter_price = Decimal(request.POST.get('base_meter_price', '0'))
-            if base_meter_price <= Decimal('0.00'):
-                return JsonResponse({'success': False, 'message': 'سعر المتر الأساسي يجب أن يكون أكبر من الصفر.'}, status=400)
+            base_meter_price = parse_decimal_input(
+                request.POST.get('base_meter_price'),
+                default='0',
+                min_val=Decimal('0.01'),
+                allow_zero=False,
+            )
 
             name = request.POST.get('name', f"لائحة تسعير {project.name}")
             base_floor = int(request.POST.get('base_floor_number', 1))
-            floor_rise = Decimal(request.POST.get('floor_rise_rate', '1.50'))
-            north_prem = Decimal(request.POST.get('north_orientation_premium', '5.00'))
-            main_st_prem = Decimal(request.POST.get('main_street_view_premium', '6.00'))
-            garden_prem = Decimal(request.POST.get('garden_park_view_premium', '5.00'))
-            pool_prem = Decimal(request.POST.get('pool_water_view_premium', '7.00'))
-            internal_disc = Decimal(request.POST.get('internal_court_discount', '5.00'))
-            corner_prem = Decimal(request.POST.get('corner_unit_premium', '4.00'))
-            parking_price = Decimal(request.POST.get('parking_slot_price', '150000.00'))
-            finished_addon = Decimal(request.POST.get('fully_finished_meter_addon', '4000.00'))
-            maint_rate = Decimal(request.POST.get('maintenance_deposit_rate', '8.00'))
+            floor_rise = parse_decimal_input(request.POST.get('floor_rise_rate'), default='1.50', min_val=Decimal('0.00'), max_val=Decimal('100.00'))
+            north_prem = parse_decimal_input(request.POST.get('north_orientation_premium'), default='5.00', min_val=Decimal('0.00'), max_val=Decimal('100.00'))
+            main_st_prem = parse_decimal_input(request.POST.get('main_street_view_premium'), default='6.00', min_val=Decimal('0.00'), max_val=Decimal('100.00'))
+            garden_prem = parse_decimal_input(request.POST.get('garden_park_view_premium'), default='5.00', min_val=Decimal('0.00'), max_val=Decimal('100.00'))
+            pool_prem = parse_decimal_input(request.POST.get('pool_water_view_premium'), default='7.00', min_val=Decimal('0.00'), max_val=Decimal('100.00'))
+            internal_disc = parse_decimal_input(request.POST.get('internal_court_discount'), default='5.00', min_val=Decimal('0.00'), max_val=Decimal('100.00'))
+            corner_prem = parse_decimal_input(request.POST.get('corner_unit_premium'), default='4.00', min_val=Decimal('0.00'), max_val=Decimal('100.00'))
+            parking_price = parse_decimal_input(request.POST.get('parking_slot_price'), default='150000.00', min_val=Decimal('0.00'))
+            finished_addon = parse_decimal_input(request.POST.get('fully_finished_meter_addon'), default='4000.00', min_val=Decimal('0.00'))
+            maint_rate = parse_decimal_input(request.POST.get('maintenance_deposit_rate'), default='8.00', min_val=Decimal('0.00'), max_val=Decimal('100.00'))
 
             config, _ = UnitPricingMatrixConfig.objects.update_or_create(
                 project=project,

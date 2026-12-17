@@ -501,10 +501,11 @@ class ContractorContractTerminateView(LoginRequiredMixin, SmartPermissionRequire
         return redirect('real_estate:contractor_contract_detail', pk=contract.pk)
 
 
-class ApiContractorContractItemsView(LoginRequiredMixin, View):
+class ApiContractorContractItemsView(LoginRequiredMixin, SmartPermissionRequiredMixin, View):
     """
     واجهة برمجية JSON لجلب بنود المقايسة المسعرة للعقد مع الكميات السابقة لتغذية شاشة إنشاء المستخلص
     """
+    permission_required = 'real_estate.view_contractorcontract'
     def get(self, request, contract_id):
         contract = get_object_or_404(ContractorContract, pk=contract_id)
         items = contract.items.select_related('block', 'master_boq_item').order_by('id')

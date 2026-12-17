@@ -1,9 +1,22 @@
 """
 Views استيراد وتصدير الموظفين
 """
+from django.utils.html import escape
 from .base_imports import *
+from ..decorators import hr_manager_required
 from ..models import Employee, Department, JobTitle
 from ..forms.employee_forms import EmployeeForm
+
+MAX_EMPLOYEE_IMPORT_SIZE = 5 * 1024 * 1024  # 5 MB
+logger = logging.getLogger(__name__)
+
+
+def _sanitize_csv_cell(value):
+    """Neutralize spreadsheet formula-injection prefixes in CSV cells."""
+    text = '' if value is None else str(value)
+    if text and text[0] in ('=', '+', '-', '@', '\t', '\r'):
+        return "'" + text
+    return text
 
 __all__ = [
     'export_employees',
@@ -52,20 +65,20 @@ def export_employees(employees, format_type):
             marital_map = {'single': 'أعزب', 'married': 'متزوج', 'divorced': 'مطلق', 'widowed': 'أرمل'}
             
             writer.writerow([
-                emp.employee_number or '',
-                emp.name or '',
-                emp.national_id or '',
-                emp.birth_date.strftime('%Y-%m-%d') if emp.birth_date else '',
-                gender_map.get(emp.gender, emp.gender) if emp.gender else '',
-                marital_map.get(emp.marital_status, emp.marital_status) if emp.marital_status else '',
-                emp.department.name_ar if emp.department else '',
-                emp.job_title.title_ar if emp.job_title else '',
-                emp.hire_date.strftime('%Y-%m-%d') if emp.hire_date else '',
-                status_map.get(emp.status, emp.status),
-                emp.work_email or '',
-                emp.mobile_phone or '',
-                emp.address or '',
-                emp.city or '',
+                _sanitize_csv_cell(emp.employee_number or ''),
+                _sanitize_csv_cell(emp.name or ''),
+                _sanitize_csv_cell(emp.national_id or ''),
+                _sanitize_csv_cell(emp.birth_date.strftime('%Y-%m-%d') if emp.birth_date else ''),
+                _sanitize_csv_cell(gender_map.get(emp.gender, emp.gender) if emp.gender else ''),
+                _sanitize_csv_cell(marital_map.get(emp.marital_status, emp.marital_status) if emp.marital_status else ''),
+                _sanitize_csv_cell(emp.department.name_ar if emp.department else ''),
+                _sanitize_csv_cell(emp.job_title.title_ar if emp.job_title else ''),
+                _sanitize_csv_cell(emp.hire_date.strftime('%Y-%m-%d') if emp.hire_date else ''),
+                _sanitize_csv_cell(status_map.get(emp.status, emp.status)),
+                _sanitize_csv_cell(emp.work_email or ''),
+                _sanitize_csv_cell(emp.mobile_phone or ''),
+                _sanitize_csv_cell(emp.address or ''),
+                _sanitize_csv_cell(emp.city or ''),
             ])
         
         return response
@@ -153,51 +166,54 @@ def export_employees(employees, format_type):
 
 
 @login_required
+@hr_manager_required
+@require_POST
 def employee_import(request):
     """استيراد الموظفين من CSV أو Excel"""
-    if request.method == 'POST':
-        import_file = request.FILES.get('import_file')
-        
-        if not import_file:
-            messages.error(request, 'الرجاء اختيار ملف للاستيراد')
+    import_file = request.FILES.get('import_file')
+    
+    if not import_file:
+        messages.error(request, 'الرجاء اختيار ملف للاستيراد')
+        return redirect('hr:employee_list')
+    
+    if import_file.size > MAX_EMPLOYEE_IMPORT_SIZE:
+        messages.error(request, 'حجم الملف يتجاوز الحد الأقصى المسموح به (5 ميجابايت)')
+        return redirect('hr:employee_list')
+    
+    file_extension = import_file.name.split('.')[-1].lower()
+    
+    try:
+        if file_extension == 'csv':
+            result = import_employees_from_csv(import_file, request.user)
+        elif file_extension in ['xlsx', 'xls']:
+            result = import_employees_from_excel(import_file, request.user)
+        else:
+            messages.error(request, 'نوع الملف غير مدعوم. الرجاء استخدام CSV أو Excel')
             return redirect('hr:employee_list')
         
-        file_extension = import_file.name.split('.')[-1].lower()
-        
-        try:
-            if file_extension == 'csv':
-                result = import_employees_from_csv(import_file, request.user)
-            elif file_extension in ['xlsx', 'xls']:
-                result = import_employees_from_excel(import_file, request.user)
-            else:
-                messages.error(request, 'نوع الملف غير مدعوم. الرجاء استخدام CSV أو Excel')
-                return redirect('hr:employee_list')
+        if result['success']:
+            # رسالة النجاح الأساسية
+            success_msg = f'تم استيراد {result["created"]} موظف جديد وتحديث {result["updated"]} موظف'
             
-            if result['success']:
-                # رسالة النجاح الأساسية
-                success_msg = f'تم استيراد {result["created"]} موظف جديد وتحديث {result["updated"]} موظف'
-                
-                # إضافة معلومات عن البيانات المتخطاة
-                if result.get('skipped', 0) > 0:
-                    success_msg += f' - تم تخطي {result["skipped"]} صف'
-                
-                messages.success(request, success_msg)
-                
-                # عرض تفاصيل الأخطاء إذا وجدت
-                if result.get('errors'):
-                    error_list = '<br>'.join(result['errors'])
-                    messages.warning(
-                        request,
-                        f'تفاصيل البيانات المتخطاة:<br>{error_list}'
-                    )
-            else:
-                messages.error(request, f'حدث خطأ: {result["error"]}')
-                
-        except Exception as e:
-            messages.error(request, f'حدث خطأ أثناء الاستيراد: {str(e)}')
-            logger.error(f'Import error: {str(e)}')
-        
-        return redirect('hr:employee_list')
+            # إضافة معلومات عن البيانات المتخطاة
+            if result.get('skipped', 0) > 0:
+                success_msg += f' - تم تخطي {result["skipped"]} صف'
+            
+            messages.success(request, success_msg)
+            
+            # عرض تفاصيل الأخطاء إذا وجدت (مع الهروب الأمني للنصوص)
+            if result.get('errors'):
+                safe_errors = ' | '.join(escape(str(err)) for err in result['errors'][:10])
+                messages.warning(
+                    request,
+                    f'تفاصيل البيانات المتخطاة: {safe_errors}'
+                )
+        else:
+            messages.error(request, f'حدث خطأ: {escape(str(result.get("error", "")))}')
+            
+    except Exception as e:
+        logger.exception("Import error: %s", str(e))
+        messages.error(request, 'حدث خطأ أثناء استيراد ملف الموظفين')
     
     return redirect('hr:employee_list')
 

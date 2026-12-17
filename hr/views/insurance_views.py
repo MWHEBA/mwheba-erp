@@ -5,7 +5,7 @@ from .base_imports import *
 from ..models import Employee, InsurancePayment
 from ..models.salary_component import SalaryComponent
 from ..services.insurance_payment_service import InsurancePaymentService
-from ..decorators import hr_manager_required
+from ..decorators import hr_manager_required, can_view_salaries
 from core.models import SystemSetting
 from financial.models import ChartOfAccounts
 
@@ -81,6 +81,7 @@ def employee_add_insurance_component(request, pk):
 
 
 @login_required
+@can_view_salaries
 def insurance_payment_list(request):
     """قائمة دفعات التأمين الشهرية"""
     from datetime import date

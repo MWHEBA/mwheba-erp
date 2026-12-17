@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-from decimal import Decimal
+from decimal import Decimal, InvalidOperation
 from django.shortcuts import render, get_object_or_404, redirect
 from django.views import View
 from django.contrib.auth.mixins import LoginRequiredMixin
@@ -216,6 +216,14 @@ class ContractSurveyAdjustmentView(LoginRequiredMixin, SmartPermissionRequiredMi
         try:
             actual_area = Decimal(actual_area_str)
             tolerance_rate = Decimal(tolerance_rate_str or '5.00')
+            if not actual_area.is_finite() or actual_area <= Decimal('0.00'):
+                raise ValueError("invalid area")
+            if (
+                not tolerance_rate.is_finite()
+                or tolerance_rate < Decimal('0.00')
+                or tolerance_rate > Decimal('100.00')
+            ):
+                raise ValueError("invalid tolerance")
         except (ValueError, TypeError, InvalidOperation):
             messages.error(request, _("قيمة المساحة أو نسبة السماح غير صالحة."))
             return redirect('real_estate:contract_detail', pk=contract.pk)

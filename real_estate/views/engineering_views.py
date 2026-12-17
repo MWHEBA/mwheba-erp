@@ -23,6 +23,7 @@ from django.db.models import Q, Sum, Avg
 logger = logging.getLogger(__name__)
 
 from users.mixins import SmartPermissionRequiredMixin
+from real_estate.views.validation_helpers import sanitize_filename_segment
 from real_estate.models import (
     ClientVariationOrder,
     UnitSnagItem,
@@ -1507,7 +1508,8 @@ class ExportSiteProgressExcelView(LoginRequiredMixin, SmartPermissionRequiredMix
         response = HttpResponse(
             content_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
         )
-        response['Content-Disposition'] = f'attachment; filename="site_progress_{project.code}_{timezone.localdate().strftime("%Y%m%d")}.xlsx"'
+        safe_code = sanitize_filename_segment(project.code, 'project')
+        response['Content-Disposition'] = f'attachment; filename="site_progress_{safe_code}_{timezone.localdate().strftime("%Y%m%d")}.xlsx"'
         wb.save(response)
         return response
 
@@ -1753,8 +1755,8 @@ class MilestoneCollectionAlertsListView(LoginRequiredMixin, SmartPermissionRequi
 
         # Filters
         project_id = request.GET.get('project')
-        if project_id:
-            alerts_qs = alerts_qs.filter(contract__project_id=project_id)
+        if project_id and str(project_id).isdigit():
+            alerts_qs = alerts_qs.filter(contract__project_id=int(project_id))
 
         status_filter = request.GET.get('status')
         if status_filter:
@@ -1771,8 +1773,8 @@ class MilestoneCollectionAlertsListView(LoginRequiredMixin, SmartPermissionRequi
 
         # KPIs Calculation
         base_qs = MilestoneCollectionAlert.objects.all()
-        if project_id:
-            base_qs = base_qs.filter(contract__project_id=project_id)
+        if project_id and str(project_id).isdigit():
+            base_qs = base_qs.filter(contract__project_id=int(project_id))
 
         total_pending = base_qs.filter(status=MilestoneCollectionAlert.AlertStatus.PENDING)
         total_pending_count = total_pending.count()

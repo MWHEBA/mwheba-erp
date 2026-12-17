@@ -5,7 +5,7 @@ from django.views import View
 from django.contrib.auth.mixins import LoginRequiredMixin
 from django.urls import reverse
 from django.utils.translation import gettext_lazy as _
-from django.http import JsonResponse
+from django.http import JsonResponse, HttpResponseForbidden
 from django.template.loader import render_to_string
 from django.core.paginator import Paginator
 from django.db.models import Q, Sum
@@ -148,6 +148,13 @@ class BookingDetailView(LoginRequiredMixin, SmartPermissionRequiredMixin, View):
         action = request.POST.get('action') or ('cancel' if 'reason' in request.POST else ('refund' if 'refund_account' in request.POST else None))
 
         if action == 'cancel':
+            if not (
+                request.user.is_superuser
+                or getattr(request.user, 'is_admin', False)
+                or request.user.has_perm('real_estate.change_unitbooking')
+                or request.user.has_perm('real_estate.delete_unitbooking')
+            ):
+                return HttpResponseForbidden(_("ليس لديك صلاحية إلغاء الحجز."))
             reason = request.POST.get('reason', _('إلغاء بناء على رغبة العميل'))
             disposition = request.POST.get('disposition', 'REFUND')
             forfeit = (disposition == 'FORFEIT')
@@ -176,6 +183,15 @@ class BookingDetailView(LoginRequiredMixin, SmartPermissionRequiredMixin, View):
             return redirect('real_estate:booking_detail', pk=pk)
 
         elif action == 'refund':
+            if not (
+                request.user.is_superuser
+                or getattr(request.user, 'is_admin', False)
+                or request.user.has_perm('real_estate.refund_unitbooking')
+                or request.user.has_perm('customer.add_customerpayment')
+                or request.user.has_perm('financial.add_journalentry')
+                or request.user.has_perm('financial.add_paymentvoucher')
+            ):
+                return HttpResponseForbidden(_("ليس لديك صلاحية صرف واسترداد جدية الحجز."))
             method = request.POST.get('method') or request.POST.get('refund_method') or 'BANK_TRANSFER'
             payment_account_id = request.POST.get('refund_account') or request.POST.get('payment_account_id')
 
@@ -211,6 +227,13 @@ class BookingDetailView(LoginRequiredMixin, SmartPermissionRequiredMixin, View):
             return redirect('real_estate:booking_detail', pk=pk)
 
         elif action == 'review_sales':
+            if not (
+                request.user.is_superuser
+                or getattr(request.user, 'is_admin', False)
+                or request.user.has_perm('real_estate.change_unitbooking')
+                or request.user.has_perm('financial.add_journalentry')
+            ):
+                return HttpResponseForbidden(_("ليس لديك صلاحية تسجيل مراجعة المبيعات."))
             from real_estate.services.booking_service import UnitBookingService, BookingValidationError
             try:
                 UnitBookingService.review_booking_sales(booking_id=booking.id, user=request.user)
@@ -222,6 +245,13 @@ class BookingDetailView(LoginRequiredMixin, SmartPermissionRequiredMixin, View):
             return redirect('real_estate:booking_detail', pk=pk)
 
         elif action == 'confirm_audit':
+            if not (
+                request.user.is_superuser
+                or getattr(request.user, 'is_admin', False)
+                or request.user.has_perm('real_estate.change_unitbooking')
+                or request.user.has_perm('financial.add_journalentry')
+            ):
+                return HttpResponseForbidden(_("ليس لديك صلاحية الاعتماد المالي والرقابي للحجز."))
             from real_estate.services.booking_service import UnitBookingService, BookingValidationError
             try:
                 UnitBookingService.confirm_booking_audit(booking_id=booking.id, user=request.user)
@@ -233,6 +263,12 @@ class BookingDetailView(LoginRequiredMixin, SmartPermissionRequiredMixin, View):
             return redirect('real_estate:booking_detail', pk=pk)
 
         elif action == 'bypass_audit':
+            if not (
+                request.user.is_superuser
+                or getattr(request.user, 'is_admin', False)
+                or request.user.has_perm('real_estate.change_unitbooking')
+            ):
+                return HttpResponseForbidden(_("ليس لديك صلاحية التجاوز الإداري الاستثنائي."))
             from real_estate.services.booking_service import UnitBookingService, BookingValidationError
             reason = request.POST.get('bypass_reason', '').strip()
             try:

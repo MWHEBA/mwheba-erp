@@ -33,10 +33,11 @@ from real_estate.services.booking_service import (
 from customer.models import Customer
 
 
-class ProjectMatrixView(LoginRequiredMixin, View):
+class ProjectMatrixView(LoginRequiredMixin, SmartPermissionRequiredMixin, View):
     """
     عرض المصفوفة المعمارية التفاعلية للوحدات حسب الطوابق والمشروع
     """
+    permission_required = 'real_estate.view_propertyunit'
     def get(self, request, project_id):
         project = get_object_or_404(RealEstateProject, pk=project_id)
 
@@ -145,10 +146,11 @@ class ProjectMatrixView(LoginRequiredMixin, View):
         return render(request, 'real_estate/matrix.html', context)
 
 
-class ApiUnitDetailView(LoginRequiredMixin, View):
+class ApiUnitDetailView(LoginRequiredMixin, SmartPermissionRequiredMixin, View):
     """
     جلب تفاصيل الوحدة العقارية ومواصفاتها المعمارية للنافذة المنبثقة
     """
+    permission_required = 'real_estate.view_propertyunit'
     def get(self, request, unit_id):
         unit = get_object_or_404(
             PropertyUnit.objects.select_related('floor', 'block', 'project', 'current_booking__customer'),

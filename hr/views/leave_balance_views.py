@@ -21,6 +21,7 @@ __all__ = [
 ]
 
 from users.decorators import require_permission
+from ..decorators import require_hr, hr_manager_required, can_process_payroll
 
 
 @login_required
@@ -317,8 +318,22 @@ def leave_balance_get_api(request):
     employee_id = request.GET.get('employee_id')
     leave_type_id = request.GET.get('leave_type_id')
 
-    if not employee_id or not leave_type_id:
+    if not employee_id or not leave_type_id or not str(employee_id).isdigit() or not str(leave_type_id).isdigit():
         return JsonResponse({'found': False})
+
+    user = request.user
+    own_emp = getattr(user, 'employee_profile', None) or getattr(user, 'employee', None)
+    can_view = (
+        user.is_superuser
+        or getattr(user, 'is_admin', False)
+        or user.has_perm('hr.view_leave')
+        or user.has_perm('hr.view_leavebalance')
+        or user.has_perm('hr.view_employee')
+        or user.has_perm('hr.can_manage_employees')
+        or (own_emp and own_emp.pk == int(employee_id))
+    )
+    if not can_view:
+        return JsonResponse({'found': False, 'error': 'غير مصرح لك بالوصول لرصيد هذا الموظف'}, status=403)
 
     # جلب آخر رصيد موجود للموظف في هذا النوع (بغض النظر عن السنة)
     balance = LeaveBalance.objects.filter(
@@ -412,6 +427,7 @@ def leave_balance_update(request):
 
 
 @login_required
+@hr_manager_required
 def leave_balance_rollover(request):
     """ترحيل أرصدة الإجازات للسنة الجديدة"""
 
@@ -433,8 +449,12 @@ def leave_balance_rollover(request):
             messages.warning(request, 'ترحيل الإجازات غير مفعل في الإعدادات. يرجى تفعيله من إعدادات الموارد البشرية.')
             return redirect('hr:leave_balance_list')
 
-        from_year      = int(request.POST.get('from_year', default_from_year))
-        to_year        = int(request.POST.get('to_year', default_to_year))
+        try:
+            from_year = int(request.POST.get('from_year', default_from_year))
+            to_year = int(request.POST.get('to_year', default_to_year))
+        except (ValueError, TypeError):
+            messages.error(request, 'قيم السنوات غير صالحة')
+            return redirect('hr:leave_balance_rollover')
         rollover_unused = request.POST.get('rollover_unused') == 'on'
 
         try:
@@ -514,6 +534,7 @@ def leave_balance_rollover(request):
 
 
 @login_required
+@require_hr
 def leave_balance_accrual_status(request, employee_id):
     """عرض حالة استحقاق إجازات موظف محدد"""
 
@@ -564,6 +585,8 @@ def leave_balance_accrual_status(request, employee_id):
 
 
 @login_required
+@hr_manager_required
+@can_process_payroll
 def leave_encashment_process(request):
     """
     صفحة تحويل الإجازات المتبقية لمقابل مالي.

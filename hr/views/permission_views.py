@@ -33,6 +33,17 @@ __all__ = [
 ]
 
 
+def _is_permission_hr_or_approver(user):
+    return (
+        user.is_superuser
+        or getattr(user, 'is_admin', False)
+        or user.has_perm('hr.view_employee')
+        or user.has_perm('hr.can_manage_employees')
+        or user.has_perm('hr.can_approve_permissions')
+        or user.has_perm('hr.view_permissionrequest')
+    )
+
+
 @login_required
 def permission_list(request):
     """قائمة الأذونات - نسخة من leave_list"""
@@ -51,6 +62,10 @@ def permission_list(request):
         'permission_type',
         'approved_by'
     ).all()
+
+    if not _is_permission_hr_or_approver(request.user):
+        own_emp = getattr(request.user, 'employee_profile', None) or getattr(request.user, 'employee', None)
+        permissions = permissions.filter(employee=own_emp) if own_emp else permissions.none()
     
     # الإحصائيات
     total_permissions = permissions.count()
@@ -81,12 +96,12 @@ def permission_list(request):
     is_extra_filter = request.GET.get('is_extra')
     month_filter = request.GET.get('month')
 
-    if employee_filter:
-        permissions = permissions.filter(employee_id=employee_filter)
+    if employee_filter and employee_filter.isdigit():
+        permissions = permissions.filter(employee_id=int(employee_filter))
     if status_filter:
         permissions = permissions.filter(status=status_filter)
-    if type_filter:
-        permissions = permissions.filter(permission_type_id=type_filter)
+    if type_filter and type_filter.isdigit():
+        permissions = permissions.filter(permission_type_id=int(type_filter))
     if is_extra_filter in ('0', '1'):
         permissions = permissions.filter(is_extra=bool(int(is_extra_filter)))
 
@@ -367,6 +382,8 @@ def get_permission_quota_ajax(request):
 def permission_detail(request, pk):
     """تفاصيل الإذن - نسخة من leave_detail"""
     permission = get_object_or_404(PermissionRequest, pk=pk)
+    if not _is_permission_hr_or_approver(request.user) and permission.employee.user_id != request.user.id:
+        raise PermissionDenied("ليس لديك صلاحية عرض هذا الإذن")
     
     # تحديد الأزرار
     header_buttons = []

@@ -9,6 +9,7 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.throttling import UserRateThrottle, AnonRateThrottle
 from django_filters.rest_framework import DjangoFilterBackend
 from django.core.exceptions import ValidationError
+from django.db import transaction
 from django.utils import timezone
 from datetime import date
 import logging
@@ -25,8 +26,8 @@ from .serializers import (
 )
 from .services import EmployeeService, AttendanceService, LeaveService, PayrollService
 from .permissions import (
-    IsHRManager, IsHRStaff, CanProcessPayroll, 
-    CanTerminateEmployee, CanApproveLeave
+    IsHRManager, IsHRStaff, CanProcessPayroll,
+    CanTerminateEmployee, CanApproveLeave, CanViewEmployee, IsHRReadOnlyOrManager
 )
 
 logger = logging.getLogger(__name__)
@@ -49,7 +50,7 @@ class DepartmentViewSet(viewsets.ModelViewSet):
     """API للأقسام"""
     queryset = Department.objects.all()
     serializer_class = DepartmentSerializer
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsAuthenticated, IsHRReadOnlyOrManager]
     filter_backends = [DjangoFilterBackend, filters.SearchFilter, filters.OrderingFilter]
     filterset_fields = ['is_active', 'parent']
     search_fields = ['name_ar', 'name_en', 'code']
@@ -61,7 +62,7 @@ class JobTitleViewSet(viewsets.ModelViewSet):
     """API للمسميات الوظيفية"""
     queryset = JobTitle.objects.all()
     serializer_class = JobTitleSerializer
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsAuthenticated, IsHRReadOnlyOrManager]
     filter_backends = [DjangoFilterBackend, filters.SearchFilter, filters.OrderingFilter]
     filterset_fields = ['is_active', 'department']
     search_fields = ['title_ar', 'title_en', 'code']
@@ -76,7 +77,7 @@ class EmployeeViewSet(viewsets.ModelViewSet):
     """
     queryset = Employee.objects.all()
     serializer_class = EmployeeSerializer
-    permission_classes = [IsAuthenticated, IsHRStaff]
+    permission_classes = [IsAuthenticated, CanViewEmployee]
     throttle_classes = [UserRateThrottle]
     filter_backends = [DjangoFilterBackend, filters.SearchFilter, filters.OrderingFilter]
     filterset_fields = ['status', 'department', 'job_title', 'employment_type']
@@ -141,7 +142,7 @@ class ShiftViewSet(viewsets.ModelViewSet):
     """API للورديات"""
     queryset = Shift.objects.all()
     serializer_class = ShiftSerializer
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsAuthenticated, IsHRReadOnlyOrManager]
     filter_backends = [DjangoFilterBackend, filters.SearchFilter, filters.OrderingFilter]
     filterset_fields = ['is_active', 'shift_type']
     search_fields = ['name']
@@ -163,7 +164,40 @@ class AttendanceViewSet(viewsets.ModelViewSet):
     search_fields = ['employee__name', 'employee__employee_number']
     ordering_fields = ['date', 'check_in']
     ordering = ['-date']
-    
+
+    def _is_attendance_hr(self, user, perm='hr.view_attendance'):
+        return (
+            user.is_superuser
+            or getattr(user, 'is_admin', False)
+            or user.has_perm(perm)
+        )
+
+    def _get_user_employee(self, user):
+        return getattr(user, 'employee_profile', None) or getattr(user, 'employee', None)
+
+    def get_queryset(self):
+        qs = super().get_queryset()
+        user = self.request.user
+        if self._is_attendance_hr(user, 'hr.view_attendance'):
+            return qs
+        emp = self._get_user_employee(user)
+        return qs.filter(employee=emp) if emp else qs.none()
+
+    def create(self, request, *args, **kwargs):
+        if not self._is_attendance_hr(request.user, 'hr.change_attendance'):
+            return Response({'error': 'غير مصرح لك بإضافة سجلات حضور مباشرة'}, status=status.HTTP_403_FORBIDDEN)
+        return super().create(request, *args, **kwargs)
+
+    def update(self, request, *args, **kwargs):
+        if not self._is_attendance_hr(request.user, 'hr.change_attendance'):
+            return Response({'error': 'غير مصرح لك بتعديل سجلات الحضور'}, status=status.HTTP_403_FORBIDDEN)
+        return super().update(request, *args, **kwargs)
+
+    def destroy(self, request, *args, **kwargs):
+        if not self._is_attendance_hr(request.user, 'hr.change_attendance'):
+            return Response({'error': 'غير مصرح لك بحذف سجلات الحضور'}, status=status.HTTP_403_FORBIDDEN)
+        return super().destroy(request, *args, **kwargs)
+
     @action(detail=False, methods=['post'])
     def check_in(self, request):
         """
@@ -182,6 +216,9 @@ class AttendanceViewSet(viewsets.ModelViewSet):
         try:
             # Validate employee exists and is active
             employee = Employee.objects.get(id=employee_id)
+            own_emp = self._get_user_employee(request.user)
+            if not self._is_attendance_hr(request.user, 'hr.change_attendance') and (not own_emp or own_emp.pk != employee.pk):
+                return Response({'error': 'غير مصرح لك بتسجيل حضور لموظف آخر'}, status=status.HTTP_403_FORBIDDEN)
             
             if employee.status != 'active':
                 return Response(
@@ -250,6 +287,9 @@ class AttendanceViewSet(viewsets.ModelViewSet):
         
         try:
             employee = Employee.objects.get(id=employee_id, status='active')
+            own_emp = self._get_user_employee(request.user)
+            if not self._is_attendance_hr(request.user, 'hr.change_attendance') and (not own_emp or own_emp.pk != employee.pk):
+                return Response({'error': 'غير مصرح لك بتسجيل انصراف لموظف آخر'}, status=status.HTTP_403_FORBIDDEN)
             
             # Record check-out (يدعم اليوم والورديات الليلية المفتوحة من الأمس)
             attendance = AttendanceService.record_check_out(employee)
@@ -292,6 +332,9 @@ class AttendanceViewSet(viewsets.ModelViewSet):
         
         try:
             employee = Employee.objects.get(id=employee_id)
+            own_emp = self._get_user_employee(request.user)
+            if not self._is_attendance_hr(request.user, 'hr.view_attendance') and (not own_emp or own_emp.pk != employee.pk):
+                return Response({'error': 'غير مصرح لك بعرض إحصائيات موظف آخر'}, status=status.HTTP_403_FORBIDDEN)
             year, month = map(int, month_str.split('-'))
             month_date = date(year, month, 1)
             
@@ -319,7 +362,7 @@ class LeaveTypeViewSet(viewsets.ModelViewSet):
     """API لأنواع الإجازات"""
     queryset = LeaveType.objects.all()
     serializer_class = LeaveTypeSerializer
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsAuthenticated, IsHRReadOnlyOrManager]
     filter_backends = [DjangoFilterBackend, filters.SearchFilter, filters.OrderingFilter]
     filterset_fields = ['is_active', 'is_paid', 'requires_approval']
     search_fields = ['name_ar', 'name_en', 'code']
@@ -337,6 +380,19 @@ class LeaveBalanceViewSet(viewsets.ModelViewSet):
     ordering_fields = ['year']
     ordering = ['-year']
 
+    def get_permissions(self):
+        if self.request.method in ('GET', 'HEAD', 'OPTIONS'):
+            return [IsAuthenticated()]
+        return [IsAuthenticated(), IsHRManager()]
+
+    def get_queryset(self):
+        qs = super().get_queryset()
+        user = self.request.user
+        if user.is_superuser or getattr(user, 'is_admin', False) or user.has_perm('hr.view_leave'):
+            return qs
+        emp = getattr(user, 'employee_profile', None) or getattr(user, 'employee', None)
+        return qs.filter(employee=emp) if emp else qs.none()
+
 
 class LeaveViewSet(viewsets.ModelViewSet):
     """
@@ -351,6 +407,55 @@ class LeaveViewSet(viewsets.ModelViewSet):
     search_fields = ['employee__name', 'reason']
     ordering_fields = ['requested_at', 'start_date']
     ordering = ['-requested_at']
+
+    def _is_leave_hr(self, user, perm='hr.view_leave'):
+        return (
+            user.is_superuser
+            or getattr(user, 'is_admin', False)
+            or user.has_perm(perm)
+        )
+
+    def get_queryset(self):
+        qs = super().get_queryset()
+        user = self.request.user
+        if self._is_leave_hr(user, 'hr.view_leave'):
+            return qs
+        emp = getattr(user, 'employee_profile', None) or getattr(user, 'employee', None)
+        return qs.filter(employee=emp) if emp else qs.none()
+
+    def create(self, request, *args, **kwargs):
+        user = request.user
+        if not (self._is_leave_hr(user, 'hr.add_leave') or self._is_leave_hr(user, 'hr.change_leave')):
+            own_emp = getattr(user, 'employee_profile', None) or getattr(user, 'employee', None)
+            if not own_emp:
+                return Response({'error': 'حسابك غير مرتبط بملف موظف'}, status=status.HTTP_403_FORBIDDEN)
+            data = request.data.copy()
+            data['employee'] = own_emp.pk
+            serializer = self.get_serializer(data=data)
+            serializer.is_valid(raise_exception=True)
+            start_date = serializer.validated_data.get('start_date')
+            end_date = serializer.validated_data.get('end_date')
+            days_count = (end_date - start_date).days + 1 if start_date and end_date else 1
+            serializer.save(employee=own_emp, status='pending', days_count=days_count)
+            headers = self.get_success_headers(serializer.data)
+            return Response(serializer.data, status=status.HTTP_201_CREATED, headers=headers)
+        return super().create(request, *args, **kwargs)
+
+    def update(self, request, *args, **kwargs):
+        instance = self.get_object()
+        if instance.status != 'pending' and not (
+            request.user.is_superuser or getattr(request.user, 'is_admin', False) or request.user.has_perm('hr.change_leave')
+        ):
+            return Response({'error': 'لا يمكن تعديل إجازة تمت معالجتها'}, status=status.HTTP_403_FORBIDDEN)
+        return super().update(request, *args, **kwargs)
+
+    def destroy(self, request, *args, **kwargs):
+        instance = self.get_object()
+        if instance.status != 'pending' and not (
+            request.user.is_superuser or getattr(request.user, 'is_admin', False) or request.user.has_perm('hr.delete_leave')
+        ):
+            return Response({'error': 'لا يمكن حذف إجازة تمت معالجتها'}, status=status.HTTP_403_FORBIDDEN)
+        return super().destroy(request, *args, **kwargs)
     
     @action(
         detail=True, 
@@ -434,6 +539,18 @@ class PayrollViewSet(viewsets.ModelViewSet):
     filterset_fields = ['employee', 'month', 'status']
     ordering_fields = ['month', 'processed_at']
     ordering = ['-month']
+
+    def update(self, request, *args, **kwargs):
+        instance = self.get_object()
+        if instance.status in ('approved', 'paid'):
+            return Response({'error': 'لا يمكن تعديل قسيمة راتب معتمدة أو مدفوعة'}, status=status.HTTP_403_FORBIDDEN)
+        return super().update(request, *args, **kwargs)
+
+    def destroy(self, request, *args, **kwargs):
+        instance = self.get_object()
+        if instance.status in ('approved', 'paid'):
+            return Response({'error': 'لا يمكن حذف قسيمة راتب معتمدة أو مدفوعة'}, status=status.HTTP_403_FORBIDDEN)
+        return super().destroy(request, *args, **kwargs)
     
     @action(detail=False, methods=['post'])
     def process_monthly(self, request):
@@ -538,16 +655,42 @@ class AdvanceViewSet(viewsets.ModelViewSet):
     search_fields = ['employee__name', 'reason']
     ordering_fields = ['requested_at', 'amount']
     ordering = ['-requested_at']
-    
+
+    def _is_advance_hr(self, user, perm='hr.view_advance'):
+        return (
+            user.is_superuser
+            or getattr(user, 'is_admin', False)
+            or user.has_perm(perm)
+        )
+
+    def get_queryset(self):
+        qs = super().get_queryset()
+        user = self.request.user
+        if self._is_advance_hr(user, 'hr.view_advance'):
+            return qs
+        emp = getattr(user, 'employee_profile', None) or getattr(user, 'employee', None)
+        return qs.filter(employee=emp) if emp else qs.none()
+
     def create(self, request, *args, **kwargs):
         """
-        Create advance with comprehensive validation
-        Issue #2: Unvalidated input
+        Create advance with comprehensive validation & early employee scoping
         """
         from decimal import Decimal
-        
-        employee_id = request.data.get('employee')
-        amount = request.data.get('amount')
+
+        user = request.user
+        is_hr_writer = self._is_advance_hr(user, 'hr.add_advance') or self._is_advance_hr(user, 'hr.change_advance')
+        if not is_hr_writer:
+            own_emp = getattr(user, 'employee_profile', None) or getattr(user, 'employee', None)
+            if not own_emp:
+                return Response({'error': 'حسابك غير مرتبط بملف موظف'}, status=status.HTTP_403_FORBIDDEN)
+            employee_id = own_emp.pk
+            payload = request.data.copy()
+            payload['employee'] = own_emp.pk
+        else:
+            employee_id = request.data.get('employee')
+            payload = request.data
+
+        amount = payload.get('amount')
         
         # Validate required fields
         if not employee_id:
@@ -620,8 +763,12 @@ class AdvanceViewSet(viewsets.ModelViewSet):
                     status=status.HTTP_400_BAD_REQUEST
                 )
             
-            # Proceed with creation
-            return super().create(request, *args, **kwargs)
+            # Proceed with creation using scoped payload
+            serializer = self.get_serializer(data=payload)
+            serializer.is_valid(raise_exception=True)
+            self.perform_create(serializer)
+            headers = self.get_success_headers(serializer.data)
+            return Response(serializer.data, status=status.HTTP_201_CREATED, headers=headers)
             
         except Employee.DoesNotExist:
             return Response(
@@ -643,22 +790,23 @@ class AdvanceViewSet(viewsets.ModelViewSet):
     @action(detail=True, methods=['post'], permission_classes=[IsAuthenticated, IsHRManager])
     def approve(self, request, pk=None):
         """اعتماد سلفة"""
-        advance = self.get_object()
-        
-        if advance.status != 'pending':
-            return Response(
-                {'error': f'لا يمكن اعتماد سلفة بحالة {advance.get_status_display()}'},
-                status=status.HTTP_400_BAD_REQUEST
-            )
-        
+        advance_obj = self.get_object()
+
         try:
-            advance.status = 'approved'
-            advance.approved_by = request.user
-            advance.save()
-            
-            
+            with transaction.atomic():
+                advance = Advance.objects.select_for_update().get(pk=advance_obj.pk)
+                if advance.status != 'pending':
+                    return Response(
+                        {'error': f'لا يمكن اعتماد سلفة بحالة {advance.get_status_display()}'},
+                        status=status.HTTP_400_BAD_REQUEST
+                    )
+                advance.status = 'approved'
+                advance.approved_by = request.user
+                advance.approved_at = timezone.now()
+                advance.save()
+
             return Response({
-                'status': 'success', 
+                'status': 'success',
                 'message': 'تم اعتماد السلفة'
             })
         except Exception as e:

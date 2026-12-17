@@ -164,15 +164,20 @@ def price_manager_update_api(request):
     if field not in ALLOWED:
         return JsonResponse({'success': False, 'error': 'حقل غير مسموح'})
 
+    if field == 'cost_price':
+        from .main_views import _can_view_cost_data
+        if not _can_view_cost_data(request.user):
+            return JsonResponse({'success': False, 'error': 'غير مصرح لك بتعديل سعر التكلفة'}, status=403)
+
     product = get_object_or_404(Product, pk=product_id)
     old_val = getattr(product, field)
 
     try:
         new_val = Decimal(str(value))
-        if new_val < 0:
+        if not new_val.is_finite() or new_val < 0:
             raise ValueError
     except (InvalidOperation, ValueError):
-        return JsonResponse({'success': False, 'error': 'قيمة غير صحيحة'})
+        return JsonResponse({'success': False, 'error': 'قيمة غير صحيحة'}, status=400)
 
     if old_val == new_val:
         return JsonResponse({'success': True, 'changed': False})
@@ -240,15 +245,20 @@ def price_manager_bulk_update_api(request):
     if field not in ALLOWED:
         return JsonResponse({'success': False, 'error': 'حقل غير مسموح'})
 
+    if field == 'cost_price':
+        from .main_views import _can_view_cost_data
+        if not _can_view_cost_data(request.user):
+            return JsonResponse({'success': False, 'error': 'غير مصرح لك بتعديل سعر التكلفة'}, status=403)
+
     if mode not in ('fixed', 'percent_increase', 'percent_decrease'):
         return JsonResponse({'success': False, 'error': 'عملية غير مسموحة'})
 
     try:
         val = Decimal(str(value))
-        if val < 0:
+        if not val.is_finite() or val < 0:
             raise ValueError
     except (InvalidOperation, ValueError):
-        return JsonResponse({'success': False, 'error': 'قيمة غير صحيحة'})
+        return JsonResponse({'success': False, 'error': 'قيمة غير صحيحة'}, status=400)
 
     products = Product.objects.filter(pk__in=product_ids).select_related('pricing_currency')
     updated  = 0

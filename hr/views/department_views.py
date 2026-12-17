@@ -2,6 +2,7 @@
 Views إدارة الأقسام
 """
 from .base_imports import *
+from ..decorators import require_hr, hr_manager_required
 from ..models import Employee, Department
 from ..forms.employee_forms import DepartmentForm
 
@@ -13,6 +14,7 @@ __all__ = [
 
 
 @login_required
+@require_hr
 def department_list(request):
     """قائمة الأقسام"""
     from django.urls import reverse
@@ -62,6 +64,7 @@ def department_list(request):
 
 
 @login_required
+@hr_manager_required
 def department_delete(request, pk):
     """حذف قسم"""
     department = get_object_or_404(Department, pk=pk)
@@ -106,6 +109,7 @@ def department_delete(request, pk):
 
 
 @login_required
+@hr_manager_required
 def department_form(request, pk=None):
     """نموذج موحد لإضافة/تعديل قسم"""
     department = get_object_or_404(Department, pk=pk) if pk else None

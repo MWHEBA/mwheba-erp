@@ -16,6 +16,7 @@ from django.contrib import messages
 from django.core.exceptions import ValidationError
 from django.db.models import Q, Sum
 from django.utils import timezone
+from real_estate.views.validation_helpers import parse_decimal_input
 
 from users.mixins import SmartPermissionRequiredMixin
 from real_estate.models import (
@@ -793,7 +794,12 @@ class WarrantyTicketDebitRetentionView(LoginRequiredMixin, SmartPermissionRequir
             pk=pk
         )
         try:
-            repair_cost = Decimal(request.POST.get('repair_cost', '0') or '0')
+            repair_cost = parse_decimal_input(
+                request.POST.get('repair_cost'),
+                default='0',
+                min_val=Decimal('0.01'),
+                allow_zero=False,
+            )
         except Exception:
             messages.error(request, _('يرجى التحقق من صحة مبلغ تكلفة الإصلاح.'))
             return redirect('real_estate:warranty_detail', pk=ticket.pk)

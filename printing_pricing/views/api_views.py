@@ -1,12 +1,10 @@
 from django.http import JsonResponse
 from django.views import View
-from django.utils.decorators import method_decorator
-from django.views.decorators.csrf import csrf_exempt
 from django.contrib.auth.mixins import LoginRequiredMixin
 from django.utils.translation import gettext_lazy as _
 from django.shortcuts import get_object_or_404
 from django.db import models
-from decimal import Decimal
+from decimal import Decimal, InvalidOperation
 import json
 
 from ..models import PrintingOrder, CostCalculation, OrderSummary, CalculationType
@@ -31,7 +29,8 @@ class BaseAPIView(LoginRequiredMixin, View):
     """
     الفئة الأساسية لجميع APIs مع معالجة محسنة للأخطاء
     """
-    
+    required_any_perms = ('printing_pricing.view_printingorder',)
+
     def dispatch(self, request, *args, **kwargs):
         """معالجة الطلبات مع التحقق من الصلاحيات"""
         if not request.user.is_authenticated:
@@ -40,7 +39,18 @@ class BaseAPIView(LoginRequiredMixin, View):
                 'error': _('يجب تسجيل الدخول أولاً'),
                 'error_code': 'AUTHENTICATION_REQUIRED'
             }, status=401)
-        
+
+        if self.required_any_perms and not (
+            request.user.is_superuser
+            or getattr(request.user, 'is_admin', False)
+            or any(request.user.has_perm(p) for p in self.required_any_perms)
+        ):
+            return JsonResponse({
+                'success': False,
+                'error': _('غير مصرح لك بالوصول إلى واجهة التسعير'),
+                'error_code': 'FORBIDDEN'
+            }, status=403)
+
         return super().dispatch(request, *args, **kwargs)
     
     def has_order_permission(self, request, order):
@@ -104,7 +114,6 @@ class BaseAPIView(LoginRequiredMixin, View):
             }, status=500)
 
 
-@method_decorator(csrf_exempt, name='dispatch')
 class LivePricingCalculateAPIView(BaseAPIView):
     """
     API الحساب اللحظي الموحد لتسعير المطبوعات (Single Source of Truth)
@@ -122,8 +131,10 @@ class LivePricingCalculateAPIView(BaseAPIView):
 
             from ..services import PrintingCalculationEngine
             if payload.get('currency_id') and not payload.get('currency'):
-                from financial.models import Currency
-                payload['currency'] = Currency.objects.filter(id=payload['currency_id']).first()
+                curr_id = str(payload['currency_id']).strip()
+                if curr_id.isdigit():
+                    from financial.models import Currency
+                    payload['currency'] = Currency.objects.filter(id=int(curr_id)).first()
 
             result = PrintingCalculationEngine.calculate(payload)
             return JsonResponse(result)
@@ -133,7 +144,6 @@ class LivePricingCalculateAPIView(BaseAPIView):
 
 
 
-@method_decorator(csrf_exempt, name='dispatch')
 class OrderSummaryAPIView(BaseAPIView):
     """
     API ملخص الطلب
@@ -151,6 +161,12 @@ class OrderSummaryAPIView(BaseAPIView):
                     'error': _('غير مصرح لك بإجراء هذه العملية على هذا الطلب'),
                     'error_code': 'FORBIDDEN'
                 }, status=403)
+
+            can_view_costs = (
+                request.user.is_superuser or
+                getattr(request.user, 'is_admin', False) or
+                request.user.has_perm('printing_pricing.view_cost_breakdown')
+            )
             
             # معلومات أساسية مع تأمين العملاء النقديين (Null Customer Guard)
             customer_dict = {
@@ -166,18 +182,13 @@ class OrderSummaryAPIView(BaseAPIView):
                 'status': order.status,
                 'order_type': order.order_type,
                 'quantity': order.quantity,
-                'estimated_cost': float(order.estimated_cost or 0),
                 'created_at': order.created_at.isoformat(),
                 'updated_at': order.updated_at.isoformat()
             }
+            if can_view_costs:
+                order_info['estimated_cost'] = float(order.estimated_cost or 0)
             
             # المواد والخدمات
-            can_view_costs = (
-                request.user.is_superuser or
-                getattr(request.user, 'is_admin', False) or
-                request.user.has_perm('printing_pricing.view_cost_breakdown')
-            )
-            
             materials = []
             for material in order.materials.filter(is_active=True):
                 mat_dict = {
@@ -200,9 +211,10 @@ class OrderSummaryAPIView(BaseAPIView):
                     'name': service.service_name,
                     'quantity': float(service.quantity),
                     'unit': service.unit,
-                    'unit_price': float(service.unit_price),
                     'is_optional': service.is_optional
                 }
+                if can_view_costs:
+                    srv_dict['unit_price'] = float(service.unit_price)
                 if can_view_costs:
                     srv_dict['total_cost'] = float(service.total_cost)
                 services.append(srv_dict)
@@ -1520,7 +1532,6 @@ class GetServicePriceByIdAPIView(BaseAPIView):
 # المرحلة الثالثة — ربط التسعير بخدمات الموردين
 # ================================================================
 
-@method_decorator(csrf_exempt, name='dispatch')
 class SaveOrderServiceSupplierAPIView(BaseAPIView):
     """
     POST /printing-pricing/api/save-order-service-supplier/
@@ -1538,6 +1549,7 @@ class SaveOrderServiceSupplierAPIView(BaseAPIView):
         "setup_cost": 20.00
     }
     """
+    required_any_perms = ('printing_pricing.change_printingorder',)
 
     def post(self, request):
         try:
@@ -1550,6 +1562,35 @@ class SaveOrderServiceSupplierAPIView(BaseAPIView):
             if not HAS_SUPPLIER_SERVICES:
                 return JsonResponse({'success': False, 'error': 'نظام خدمات الموردين غير مفعل'}, status=400)
 
+            # التحقق من صحة الكمية والأسعار قبل أي تعديل
+            try:
+                quantity_dec = Decimal(str(data.get('quantity', 1)))
+                if not quantity_dec.is_finite() or quantity_dec <= Decimal('0'):
+                    raise ValueError("invalid quantity")
+                quantity = int(quantity_dec)
+                if quantity <= 0:
+                    raise ValueError("invalid quantity")
+            except (InvalidOperation, ValueError, TypeError):
+                return JsonResponse({'success': False, 'error': 'الكمية يجب أن تكون رقماً موجباً أكبر من صفر'}, status=400)
+
+            unit_price_override = None
+            if data.get('unit_price') is not None:
+                try:
+                    unit_price_override = Decimal(str(data['unit_price']))
+                    if not unit_price_override.is_finite() or unit_price_override < Decimal('0'):
+                        raise ValueError("invalid unit_price")
+                except (InvalidOperation, ValueError, TypeError):
+                    return JsonResponse({'success': False, 'error': 'سعر الوحدة غير صالح أو سالب'}, status=400)
+
+            setup_cost_override = None
+            if data.get('setup_cost') is not None:
+                try:
+                    setup_cost_override = Decimal(str(data['setup_cost']))
+                    if not setup_cost_override.is_finite() or setup_cost_override < Decimal('0'):
+                        raise ValueError("invalid setup_cost")
+                except (InvalidOperation, ValueError, TypeError):
+                    return JsonResponse({'success': False, 'error': 'تكلفة التجهيز غير صالحة أو سالبة'}, status=400)
+
             # جلب SupplierService
             try:
                 svc = SupplierServiceModel.objects.select_related('supplier', 'service_type').get(
@@ -1559,7 +1600,6 @@ class SaveOrderServiceSupplierAPIView(BaseAPIView):
                 return JsonResponse({'success': False, 'error': 'خدمة المورد غير موجودة'}, status=404)
 
             # بناء snapshot
-            quantity   = int(data.get('quantity', 1))
             price_used = float(svc.get_price_for_quantity(quantity))
             snapshot   = {
                 'supplier_id':      svc.supplier_id,
@@ -1573,13 +1613,12 @@ class SaveOrderServiceSupplierAPIView(BaseAPIView):
             }
 
             from ..models import OrderService, PrintingOrder
-            from decimal import Decimal
 
             order_service_id = data.get('order_service_id')
             if order_service_id:
                 # تحديث OrderService موجود
                 try:
-                    order_svc = OrderService.objects.get(id=order_service_id)
+                    order_svc = OrderService.objects.select_related('order').get(id=order_service_id)
                     # التحقق من الصلاحية (IDOR)
                     if not self.has_order_permission(request, order_svc.order):
                         return JsonResponse({
@@ -1587,12 +1626,18 @@ class SaveOrderServiceSupplierAPIView(BaseAPIView):
                             'error': _('غير مصرح لك بتعديل هذا الطلب'),
                             'error_code': 'FORBIDDEN'
                         }, status=403)
+                    if order_svc.order.status in ('approved', 'completed', 'cancelled'):
+                        return JsonResponse({
+                            'success': False,
+                            'error': _('لا يمكن تعديل خدمات طلب معتمد أو مكتمل'),
+                            'error_code': 'ORDER_LOCKED'
+                        }, status=409)
                     order_svc.supplier_service = svc
                     order_svc.supplier_info    = snapshot
-                    if data.get('unit_price') is not None:
-                        order_svc.unit_price = Decimal(str(data['unit_price']))
-                    if data.get('setup_cost') is not None:
-                        order_svc.setup_cost = Decimal(str(data['setup_cost']))
+                    if unit_price_override is not None:
+                        order_svc.unit_price = unit_price_override
+                    if setup_cost_override is not None:
+                        order_svc.setup_cost = setup_cost_override
                     order_svc.save()
                     return JsonResponse({'success': True, 'order_service_id': order_svc.id,
                                          'message': 'تم تحديث خدمة الطلب بنجاح', 'snapshot': snapshot})
@@ -1612,6 +1657,12 @@ class SaveOrderServiceSupplierAPIView(BaseAPIView):
                             'error': _('غير مصرح لك بإضافة خدمات لهذا الطلب'),
                             'error_code': 'FORBIDDEN'
                         }, status=403)
+                    if order.status in ('approved', 'completed', 'cancelled'):
+                        return JsonResponse({
+                            'success': False,
+                            'error': _('لا يمكن تعديل خدمات طلب معتمد أو مكتمل'),
+                            'error_code': 'ORDER_LOCKED'
+                        }, status=409)
                 except PrintingOrder.DoesNotExist:
                     return JsonResponse({'success': False, 'error': 'الطلب غير موجود'}, status=404)
 
@@ -1620,10 +1671,10 @@ class SaveOrderServiceSupplierAPIView(BaseAPIView):
                     order            = order,
                     service_category = data.get('service_category', 'other'),
                     service_name     = data.get('service_name', svc.name),
-                    quantity         = Decimal(str(data.get('quantity', 1))),
+                    quantity         = quantity_dec,
                     unit             = data.get('unit', PriceUnit.PIECE),
-                    unit_price       = Decimal(str(data.get('unit_price', price_used))),
-                    setup_cost       = Decimal(str(data.get('setup_cost', float(svc.setup_cost)))),
+                    unit_price       = unit_price_override if unit_price_override is not None else Decimal(str(price_used)),
+                    setup_cost       = setup_cost_override if setup_cost_override is not None else Decimal(str(float(svc.setup_cost))),
                     supplier_service = svc,
                     supplier_info    = snapshot,
                 )
@@ -1704,6 +1755,7 @@ class BulkPriceUpdateAPIView(BaseAPIView):
     """
     API لتحديث أسعار خدمات الموردين بشكل مجمع
     """
+    required_any_perms = ('supplier.change_supplierservice', 'printing_pricing.manage_pricing_settings')
     def post(self, request):
         if not (request.user.is_superuser or getattr(request.user, 'is_admin', False) or request.user.has_perm('supplier.change_supplierservice') or request.user.has_perm('printing_pricing.manage_pricing_settings')):
             return JsonResponse({'success': False, 'error': _('غير مصرح لك بتحديث أسعار الموردين')}, status=403)
@@ -1721,6 +1773,7 @@ class GenerateVendorPOsAPIView(BaseAPIView):
     """
     API لتوليد أوامر الشراء المجمعة للموردين والورش
     """
+    required_any_perms = ('purchase.add_purchase', 'purchase.add_purchaseorder', 'printing_pricing.change_printingorder')
     def post(self, request, order_id):
         try:
             order = get_object_or_404(PrintingOrder, pk=order_id, is_active=True)
@@ -1755,14 +1808,16 @@ class ApprovedOrdersAPIView(BaseAPIView):
     """
     API جلب طلبات التسعير المعتمدة لربطها بشاشات المبيعات وعروض الأسعار
     """
+    required_any_perms = ('printing_pricing.view_printingorder', 'sale.view_quotation', 'sale.add_sale')
+
     def get(self, request):
         if not (request.user.is_superuser or getattr(request.user, 'is_admin', False) or request.user.has_perm('printing_pricing.view_printingorder') or request.user.has_perm('sale.view_quotation') or request.user.has_perm('sale.add_sale')):
             return JsonResponse({'success': False, 'error': _('غير مصرح لك باستعراض طلبات التسعير المعتمدة')}, status=403)
         try:
             customer_id = request.GET.get('customer_id')
             qs = PrintingOrder.objects.filter(status='approved', is_active=True).select_related('customer', 'work_order')
-            if customer_id:
-                qs = qs.filter(customer_id=customer_id)
+            if customer_id and str(customer_id).isdigit():
+                qs = qs.filter(customer_id=int(customer_id))
 
             from product.models import Product
             generic_prod = Product.objects.filter(type='service', is_active=True).first() if hasattr(Product, 'type') else Product.objects.filter(is_active=True).first()
@@ -1806,6 +1861,7 @@ class SyncOrderUnitPricesAPIView(BaseAPIView):
     تحديث ومزامنة أسعار الوحدة الصافية للموردين من شاشة تسعير أمر الشغل (SweetAlert Option B).
     يطبق حصرياً على سعر الوحدة الصافي للخدمة/الخامة وليس إجمالي أمر الشغل.
     """
+    required_any_perms = ('supplier.change_supplierservice', 'printing_pricing.manage_pricing_settings')
     def post(self, request, *args, **kwargs):
         if not (request.user.is_superuser or getattr(request.user, 'is_admin', False) or request.user.has_perm('supplier.change_supplierservice') or request.user.has_perm('printing_pricing.manage_pricing_settings')):
             return JsonResponse({'success': False, 'error': _('غير مصرح لك بمزامنة أسعار الموردين')}, status=403)
@@ -1840,7 +1896,7 @@ class SyncOrderUnitPricesAPIView(BaseAPIView):
 
                 try:
                     new_unit_price = Decimal(str(new_unit_price_raw))
-                    if new_unit_price < Decimal('0.00'):
+                    if not new_unit_price.is_finite() or new_unit_price < Decimal('0.00'):
                         continue
 
                     service = None

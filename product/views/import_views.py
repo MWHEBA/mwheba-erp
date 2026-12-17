@@ -8,9 +8,12 @@ import io
 from django.shortcuts import render, redirect
 from django.contrib.auth.decorators import login_required
 from django.contrib import messages
+from django.core.exceptions import PermissionDenied
 from django.http import HttpResponse
 from django.urls import reverse
 
+from users.decorators import require_permission
+from users.services.data_scoping_service import DataScopingService
 from product.services.product_import_service import ProductImportService
 
 SESSION_KEY = 'product_import_pending'
@@ -41,7 +44,21 @@ def _base_context(extra=None):
     return ctx
 
 
+def _validate_import_permissions(user, update_existing, warehouse_id):
+    """التحقق من صلاحيات التحديث وإضافة الأرصدة الافتتاحية أثناء استيراد المنتجات."""
+    is_admin = user.is_superuser or getattr(user, 'is_admin', False)
+    if update_existing and not (is_admin or user.has_perm('product.change_product')):
+        raise PermissionDenied('ليس لديك صلاحية تحديث المنتجات الموجودة')
+    if warehouse_id:
+        can_stock = is_admin or user.has_perm('product.add_inventorymovement') or user.has_perm('product.add_stockmovement')
+        if not can_stock or not str(warehouse_id).isdigit():
+            raise PermissionDenied('ليس لديك صلاحية إضافة أرصدة افتتاحية للمخازن')
+        if not DataScopingService.get_managed_warehouses(user).filter(pk=int(warehouse_id)).exists():
+            raise PermissionDenied('غير مصرح لك بإضافة أرصدة افتتاحية في هذا المخزن')
+
+
 @login_required
+@require_permission('product.add_product')
 def product_import(request):
     """Step 1: Upload form. Step 2: Preview. Step 3: Confirm → execute."""
 
@@ -55,6 +72,7 @@ def product_import(request):
         rows = pending['rows']
         update_existing = pending['update_existing']
         warehouse_id = pending.get('warehouse_id')
+        _validate_import_permissions(request.user, update_existing, warehouse_id)
 
         service = ProductImportService(user=request.user)
         result = service._execute_from_preview(rows, update_existing, warehouse_id=warehouse_id)
@@ -80,6 +98,7 @@ def product_import(request):
         uploaded_file = request.FILES.get('import_file')
         update_existing = request.POST.get('update_existing') == 'on'
         warehouse_id = request.POST.get('warehouse_id') or None
+        _validate_import_permissions(request.user, update_existing, warehouse_id)
 
         if not uploaded_file:
             ctx = _base_context({'import_error': 'يرجى اختيار ملف للاستيراد'})
@@ -156,6 +175,7 @@ def product_import(request):
 
 
 @login_required
+@require_permission('product.add_product')
 def product_import_template(request):
     """Download the Excel import template."""
     try:

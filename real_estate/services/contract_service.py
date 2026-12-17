@@ -3,7 +3,7 @@
 PropertyContractService - خدمة إدارة ومزامنة العقود العقارية وحصص الملكية
 """
 import logging
-from decimal import Decimal
+from decimal import Decimal, InvalidOperation
 from typing import List, Dict, Any, Optional
 
 from django.db import transaction
@@ -289,7 +289,15 @@ class PropertyContractService:
                 plan.save(update_fields=['status', 'updated_at'])
 
             # 3. احتساب الغرامة وصافي المبلغ
-            penalty_dec = min(Decimal(str(penalty_amount or '0.00')), total_paid)
+            try:
+                raw_penalty = Decimal(
+                    str(penalty_amount if penalty_amount not in (None, '') else '0.00')
+                )
+            except (InvalidOperation, ValueError, TypeError):
+                raise ValidationError(_("قيمة غرامة الفسخ غير صالحة."))
+            if not raw_penalty.is_finite() or raw_penalty < Decimal('0.00'):
+                raise ValidationError(_("لا يمكن أن تكون قيمة غرامة الفسخ سالبة أو غير صالحة."))
+            penalty_dec = min(raw_penalty, total_paid)
             net_refundable = max(Decimal('0.00'), total_paid - penalty_dec)
 
             refund_record = None

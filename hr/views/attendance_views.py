@@ -7,6 +7,7 @@ from datetime import time, timedelta, datetime, date
 from django.views.decorators.http import require_POST
 from django.db.models import Count
 from decimal import Decimal, ROUND_HALF_UP
+from ..decorators import require_hr, hr_manager_required, _deny_access
 from ..models import Employee, Department, Shift, BiometricLog, AttendanceSummary, Attendance, RamadanSettings, AttendancePenalty, AttendanceAuditLog
 from ..services.attendance_service import AttendanceService
 from ..services.attendance_summary_service import AttendanceSummaryService
@@ -402,6 +403,7 @@ def attendance_list(request):
 
 
 @login_required
+@require_hr
 def attendance_export_excel(request):
     """تصدير سجل الحضور كاملاً بدون pagination"""
     import openpyxl
@@ -625,14 +627,27 @@ def attendance_export_excel(request):
     return response
 
 
+def _is_attendance_writer(user):
+    return (
+        user.is_superuser
+        or getattr(user, 'is_admin', False)
+        or user.has_perm('hr.change_attendance')
+        or user.has_perm('hr.can_manage_employees')
+    )
+
+
 @login_required
 def attendance_check_in(request):
     """تسجيل الحضور"""
+    is_writer = _is_attendance_writer(request.user)
+    own_emp = getattr(request.user, 'employee_profile', None) or getattr(request.user, 'employee', None)
     if request.method == 'POST':
         employee_id = request.POST.get('employee_id')
         shift_id = request.POST.get('shift_id')
         
         if employee_id:
+            if not is_writer and (not own_emp or not str(employee_id).isdigit() or int(employee_id) != own_emp.pk):
+                return _deny_access(request, 'غير مصرح لك بتسجيل حضور لموظف آخر')
             try:
                 employee = Employee.objects.get(pk=employee_id)
                 shift = Shift.objects.get(pk=shift_id) if shift_id else None
@@ -653,14 +668,18 @@ def attendance_check_in(request):
         else:
             messages.error(request, 'يرجى اختيار الموظف')
     
+    employees_qs = Employee.objects.filter(status='active', is_insurance_only=False)
+    if not is_writer:
+        employees_qs = employees_qs.filter(pk=own_emp.pk) if own_emp else employees_qs.none()
     context = {
-        'employees': Employee.objects.filter(status='active', is_insurance_only=False),
+        'employees': employees_qs,
         'shifts': Shift.objects.filter(is_active=True)
     }
     return render(request, 'hr/attendance/check_in.html', context)
 
 
 @login_required
+@require_hr
 def attendance_summary_list(request):
     """قائمة ملخصات الحضور الشهرية"""
     from django.core.paginator import Paginator, EmptyPage, PageNotAnInteger
@@ -1368,6 +1387,7 @@ def attendance_summary_detail(request, pk):
 
 
 @login_required
+@hr_manager_required
 def approve_attendance_summary(request, pk):
     """اعتماد ملخص الحضور (AJAX Modal)"""
     from hr.forms import AttendanceSummaryApprovalForm
@@ -1396,6 +1416,7 @@ def approve_attendance_summary(request, pk):
 
 
 @login_required
+@hr_manager_required
 @require_POST
 def recalculate_attendance_summary(request, pk):
     """إعادة حساب ملخص الحضور."""
@@ -1414,6 +1435,7 @@ def recalculate_attendance_summary(request, pk):
 
 
 @login_required
+@hr_manager_required
 @require_POST
 def override_attendance_summary_overtime(request, pk):
     """تعديل واعتماد ساعات العمل الإضافي يدوياً لملخص الحضور"""
@@ -1452,8 +1474,8 @@ def override_attendance_summary_overtime(request, pk):
             
         if hours_val is not None and str(hours_val).strip() != '':
             approved_hours = Decimal(str(hours_val))
-            if approved_hours < Decimal('0'):
-                raise ValueError('ساعات الإضافي لا يمكن أن تكون سالبة')
+            if not approved_hours.is_finite() or approved_hours < Decimal('0'):
+                raise ValueError('ساعات الإضافي يجب أن تكون رقماً موجباً أو صفراً')
             summary.approved_overtime_hours = approved_hours
         else:
             # إعادة التعيين للساعات المحسوبة تلقائياً
@@ -1494,6 +1516,7 @@ def override_attendance_summary_overtime(request, pk):
 
 
 @login_required
+@hr_manager_required
 @require_POST
 def update_absence_multiplier(request, pk):
     """تحديث معامل الغياب ليوم معين"""
@@ -1571,10 +1594,14 @@ def update_absence_multiplier(request, pk):
 @login_required
 def attendance_check_out(request):
     """تسجيل الانصراف"""
+    is_writer = _is_attendance_writer(request.user)
+    own_emp = getattr(request.user, 'employee_profile', None) or getattr(request.user, 'employee', None)
     if request.method == 'POST':
         employee_id = request.POST.get('employee_id')
         
         if employee_id:
+            if not is_writer and (not own_emp or not str(employee_id).isdigit() or int(employee_id) != own_emp.pk):
+                return _deny_access(request, 'غير مصرح لك بتسجيل انصراف لموظف آخر')
             try:
                 employee = Employee.objects.get(pk=employee_id)
                 attendance = AttendanceService.record_check_out(employee)
@@ -1585,8 +1612,11 @@ def attendance_check_out(request):
         else:
             messages.error(request, 'يرجى اختيار الموظف')
     
+    employees_qs = Employee.objects.filter(status='active', is_insurance_only=False)
+    if not is_writer:
+        employees_qs = employees_qs.filter(pk=own_emp.pk) if own_emp else employees_qs.none()
     context = {
-        'employees': Employee.objects.filter(status='active', is_insurance_only=False)
+        'employees': employees_qs
     }
     return render(request, 'hr/attendance/check_out.html', context)
 
@@ -1634,6 +1664,7 @@ def calculate_attendance_summaries(request):
 
 
 @login_required
+@hr_manager_required
 @require_POST
 def calculate_exempt_summaries(request):
     """حساب ملخصات الحضور للموظفين المعفيين من البصمة"""
@@ -1680,6 +1711,7 @@ def calculate_exempt_summaries(request):
 # ============================================
 
 @login_required
+@require_hr
 def ramadan_settings_list(request):
     """قائمة إعدادات رمضان"""
     settings = RamadanSettings.objects.all()
@@ -1707,6 +1739,7 @@ def ramadan_settings_list(request):
 
 
 @login_required
+@hr_manager_required
 def ramadan_settings_create(request):
     """إضافة إعداد رمضان جديد"""
     if request.method == 'POST':
@@ -1737,6 +1770,7 @@ def ramadan_settings_create(request):
 
 
 @login_required
+@hr_manager_required
 def ramadan_settings_update(request, pk):
     """تعديل إعداد رمضان"""
     setting = get_object_or_404(RamadanSettings, pk=pk)
@@ -1770,6 +1804,7 @@ def ramadan_settings_update(request, pk):
 
 
 @login_required
+@hr_manager_required
 @require_POST
 def ramadan_settings_delete(request, pk):
     """حذف إعداد رمضان"""
@@ -1781,6 +1816,7 @@ def ramadan_settings_delete(request, pk):
 
 
 @login_required
+@hr_manager_required
 def fetch_ramadan_dates(request):
     """
     Fetch Ramadan start and end dates for a given Hijri year using AlAdhan API.
@@ -1850,6 +1886,7 @@ def fetch_ramadan_dates(request):
 # ============================================
 
 @login_required
+@require_hr
 def penalty_list(request):
     """قائمة جدول الجزاءات"""
     penalties = AttendancePenalty.objects.all()
@@ -1877,6 +1914,7 @@ def penalty_list(request):
 
 
 @login_required
+@hr_manager_required
 def penalty_create(request):
     """إضافة نطاق جزاء جديد"""
     if request.method == 'POST':
@@ -1907,6 +1945,7 @@ def penalty_create(request):
 
 
 @login_required
+@hr_manager_required
 def penalty_update(request, pk):
     """تعديل نطاق جزاء"""
     penalty = get_object_or_404(AttendancePenalty, pk=pk)
@@ -1940,6 +1979,7 @@ def penalty_update(request, pk):
 
 
 @login_required
+@hr_manager_required
 @require_POST
 def penalty_delete(request, pk):
     """حذف نطاق جزاء"""
@@ -1951,6 +1991,7 @@ def penalty_delete(request, pk):
 
 
 @login_required
+@hr_manager_required
 @require_POST
 def penalty_toggle_active(request, pk):
     """تفعيل/تعطيل نطاق جزاء"""
@@ -2159,6 +2200,7 @@ def attendance_manual_save(request):
 
 
 @login_required
+@require_hr
 def attendance_import_template(request):
     """تحميل قالب إكسيل استيراد الحضور"""
     import openpyxl
@@ -2354,6 +2396,7 @@ def attendance_import_excel(request):
 
 
 @login_required
+@require_hr
 def attendance_audit_history(request, pk):
     """عرض سجل تدقيق التعديلات لسجل حضور محدد"""
     attendance = get_object_or_404(

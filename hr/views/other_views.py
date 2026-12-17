@@ -2,6 +2,7 @@
 Views متنوعة للموارد البشرية
 """
 from .base_imports import *
+from ..decorators import hr_manager_required, require_hr
 from ..models import Employee, Department, JobTitle, LeaveType, LeaveBalance, Shift, BiometricDevice
 from ..models import SalaryComponentTemplate
 from core.models import SystemSetting
@@ -28,6 +29,7 @@ __all__ = [
 # ==================== الهيكل التنظيمي ====================
 
 @login_required
+@require_hr
 def organization_chart(request):
     """عرض الهيكل التنظيمي"""
     root_departments = Department.objects.filter(parent=None, is_active=True).prefetch_related('sub_departments')
@@ -55,6 +57,7 @@ def organization_chart(request):
 # ==================== إعدادات الموارد البشرية ====================
 
 @login_required
+@hr_manager_required
 def hr_settings(request):
     """صفحة إعدادات الموارد البشرية"""
     if request.method == 'POST':
@@ -297,6 +300,7 @@ def hr_settings(request):
 # ==================== إعدادات سياسة الإجازات ====================
 
 @login_required
+@hr_manager_required
 def leave_policy_settings(request):
     """صفحة إعدادات سياسة الإجازات المتكاملة"""
 
@@ -393,6 +397,8 @@ def leave_policy_settings(request):
 # ==================== ربط الموظفين بالمستخدمين ====================
 
 @login_required
+@hr_manager_required
+@require_POST
 def employee_create_user(request, pk):
     """إنشاء حساب مستخدم لموظف"""
     from ..services.user_employee_service import UserEmployeeService
@@ -403,31 +409,32 @@ def employee_create_user(request, pk):
         messages.warning(request, 'الموظف مرتبط بمستخدم بالفعل')
         return redirect('hr:employee_detail', pk=pk)
     
-    if request.method == 'POST':
-        username = request.POST.get('username')
-        password = request.POST.get('password')
-        send_email = request.POST.get('send_email') == 'on'
+    username = request.POST.get('username')
+    password = request.POST.get('password')
+    send_email = request.POST.get('send_email') == 'on'
+    
+    try:
+        user, created_password = UserEmployeeService.create_user_for_employee(
+            employee=employee,
+            username=username,
+            password=password,
+            send_email=send_email
+        )
         
-        try:
-            user, created_password = UserEmployeeService.create_user_for_employee(
-                employee=employee,
-                username=username,
-                password=password,
-                send_email=send_email
-            )
-            
-            if send_email:
-                messages.success(request, f'تم إنشاء الحساب بنجاح وإرسال البيانات للبريد: {employee.work_email}')
-            else:
-                messages.success(request, f'تم إنشاء الحساب بنجاح - اسم المستخدم: {username}')
-            
-        except Exception as e:
-            messages.error(request, f'خطأ: {str(e)}')
+        if send_email:
+            messages.success(request, f'تم إنشاء الحساب بنجاح وإرسال البيانات للبريد: {employee.work_email}')
+        else:
+            messages.success(request, f'تم إنشاء الحساب بنجاح - اسم المستخدم: {username}')
+        
+    except Exception as e:
+        messages.error(request, f'خطأ: {str(e)}')
     
     return redirect('hr:employee_detail', pk=pk)
 
 
 @login_required
+@hr_manager_required
+@require_POST
 def employee_link_user(request, pk):
     """ربط موظف بمستخدم موجود"""
     from ..services.user_employee_service import UserEmployeeService
@@ -440,22 +447,29 @@ def employee_link_user(request, pk):
         messages.warning(request, 'الموظف مرتبط بمستخدم بالفعل')
         return redirect('hr:employee_detail', pk=pk)
     
-    if request.method == 'POST':
-        user_id = request.POST.get('user_id')
-        
-        try:
-            user = User.objects.get(pk=user_id)
-            UserEmployeeService.link_existing_user_to_employee(employee, user)
-            messages.success(request, f'تم ربط الموظف بالمستخدم: {user.username}')
-        except User.DoesNotExist:
-            messages.error(request, 'المستخدم غير موجود')
-        except Exception as e:
-            messages.error(request, f'خطأ: {str(e)}')
+    user_id = request.POST.get('user_id')
+    if not user_id or not str(user_id).isdigit():
+        messages.error(request, 'معرف المستخدم غير صالح')
+        return redirect('hr:employee_detail', pk=pk)
+    
+    try:
+        user = User.objects.get(pk=int(user_id))
+        if (user.is_superuser or getattr(user, 'is_admin', False)) and not request.user.is_superuser:
+            messages.error(request, 'غير مصرح لك بربط حساب مدير نظام أو مسؤول رئيسي')
+            return redirect('hr:employee_detail', pk=pk)
+        UserEmployeeService.link_existing_user_to_employee(employee, user)
+        messages.success(request, f'تم ربط الموظف بالمستخدم: {user.username}')
+    except User.DoesNotExist:
+        messages.error(request, 'المستخدم غير موجود')
+    except Exception as e:
+        messages.error(request, f'خطأ: {str(e)}')
     
     return redirect('hr:employee_detail', pk=pk)
 
 
 @login_required
+@hr_manager_required
+@require_POST
 def employee_unlink_user(request, pk):
     """فك ربط موظف من مستخدم"""
     employee = get_object_or_404(Employee, pk=pk)
@@ -464,11 +478,14 @@ def employee_unlink_user(request, pk):
         messages.warning(request, 'الموظف غير مرتبط بمستخدم')
         return redirect('hr:employee_detail', pk=pk)
     
-    if request.method == 'POST':
-        username = employee.user.username
-        employee.user = None
-        employee.save()
-        messages.success(request, f'تم فك الربط من المستخدم: {username}')
+    if (employee.user.is_superuser or getattr(employee.user, 'is_admin', False)) and not request.user.is_superuser:
+        messages.error(request, 'غير مصرح لك بفك ربط حساب مدير نظام أو مسؤول رئيسي')
+        return redirect('hr:employee_detail', pk=pk)
+    
+    username = employee.user.username
+    employee.user = None
+    employee.save()
+    messages.success(request, f'تم فك الربط من المستخدم: {username}')
     
     return redirect('hr:employee_detail', pk=pk)
 
@@ -547,6 +564,7 @@ def check_employee_national_id(request):
 # ==================== Salary Component Templates ====================
 
 @login_required
+@hr_manager_required
 def salary_component_templates_list(request):
     """قائمة قوالب مكونات الراتب"""
     from django.urls import reverse
@@ -579,6 +597,7 @@ def salary_component_templates_list(request):
 
 
 @login_required
+@hr_manager_required
 def salary_component_template_form(request, pk=None):
     """نموذج إضافة/تعديل قالب مكون الراتب"""
     from django.urls import reverse
@@ -625,6 +644,7 @@ def salary_component_template_form(request, pk=None):
 
 
 @login_required
+@hr_manager_required
 def salary_component_template_delete(request, pk):
     """حذف قالب مكون الراتب"""
     template = get_object_or_404(SalaryComponentTemplate, pk=pk)
@@ -654,12 +674,28 @@ def salary_component_template_delete(request, pk):
 
 # ==================== APIs متنوعة ====================
 
+def _can_view_employee_record(user, employee_pk):
+    """التحقق من صلاحية عرض بيانات موظف (فريق HR أو صاحب الملف نفسه)."""
+    if (
+        user.is_superuser
+        or getattr(user, 'is_admin', False)
+        or user.has_perm('hr.view_employee')
+        or user.has_perm('hr.add_employee')
+        or user.has_perm('hr.change_employee')
+        or user.has_perm('hr.can_manage_employees')
+    ):
+        return True
+    own_emp = getattr(user, 'employee_profile', None) or getattr(user, 'employee', None)
+    return bool(own_emp and own_emp.pk == employee_pk)
+
+
 @login_required
 @require_http_methods(["GET"])
 def employee_detail_api(request, pk):
     """API لجلب بيانات الموظف"""
+    if not _can_view_employee_record(request.user, pk):
+        return JsonResponse({'error': 'غير مصرح لك بالوصول لبيانات هذا الموظف'}, status=403)
     import logging
-    import traceback
     logger = logging.getLogger(__name__)
     
     try:
@@ -729,6 +765,8 @@ def employee_detail_api(request, pk):
 @require_http_methods(["GET"])
 def employee_shift_api(request, pk):
     """API مخصص لجلب بيانات وردية الموظف لصفحة طلب الإذن"""
+    if not _can_view_employee_record(request.user, pk):
+        return JsonResponse({'success': False, 'error': 'غير مصرح لك بالوصول لبيانات هذا الموظف'}, status=403)
     try:
         employee = Employee.objects.select_related('shift').get(pk=pk, status='active')
 
@@ -776,6 +814,7 @@ def employee_shift_api(request, pk):
 
 
 @login_required
+@hr_manager_required
 @require_http_methods(["POST"])
 def contract_check_overlap(request):
     """التحقق من تداخل العقود عبر AJAX"""

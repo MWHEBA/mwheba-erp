@@ -2,6 +2,7 @@
 Views متقدمة لإدارة البصمة - Dashboard & Mapping & APIs
 """
 from .base_imports import *
+from ..decorators import require_hr, hr_manager_required
 from ..models import (
     BiometricLog, BiometricUserMapping, BiometricDevice, 
     Attendance, Employee
@@ -34,6 +35,7 @@ __all__ = [
 # ==================== Biometric Dashboard ====================
 
 @login_required
+@require_hr
 def biometric_dashboard(request):
     """لوحة تحكم شاملة لمراقبة سجلات البصمة"""
     today = timezone.localdate()
@@ -214,6 +216,7 @@ def biometric_dashboard(request):
 # ==================== BiometricUserMapping Management ====================
 
 @login_required
+@require_hr
 def biometric_mapping_list(request):
     """قائمة ربط معرفات البصمة"""
     from django.urls import reverse
@@ -316,6 +319,7 @@ def biometric_mapping_list(request):
 
 
 @login_required
+@hr_manager_required
 def biometric_mapping_create(request):
     """إنشاء ربط جديد"""
     from django.urls import reverse
@@ -357,6 +361,7 @@ def biometric_mapping_create(request):
 
 
 @login_required
+@hr_manager_required
 def biometric_mapping_update(request, pk):
     """تعديل ربط موجود"""
     from django.urls import reverse
@@ -401,6 +406,7 @@ def biometric_mapping_update(request, pk):
 
 
 @login_required
+@hr_manager_required
 def biometric_mapping_delete(request, pk):
     """حذف ربط"""
     mapping = get_object_or_404(BiometricUserMapping, pk=pk)
@@ -428,6 +434,7 @@ def biometric_mapping_delete(request, pk):
 
 
 @login_required
+@hr_manager_required
 def biometric_mapping_bulk_import(request):
     """استيراد جماعي من CSV"""
     if request.method == 'POST':
@@ -463,6 +470,7 @@ def biometric_mapping_bulk_import(request):
 
 
 @login_required
+@require_hr
 def biometric_mapping_export(request):
     """تصدير ربط معرفات البصمة إلى CSV"""
     import csv
@@ -516,6 +524,8 @@ def biometric_mapping_export(request):
 
 @api_view(['POST'])
 @login_required
+@hr_manager_required
+@require_POST
 def api_link_single_log(request, log_id):
     """
     API لربط سجل واحد بموظف
@@ -551,6 +561,8 @@ def api_link_single_log(request, log_id):
 
 @api_view(['POST'])
 @login_required
+@hr_manager_required
+@require_POST
 def api_process_single_log(request, log_id):
     """
     API لمعالجة سجل واحد
@@ -583,6 +595,7 @@ def api_process_single_log(request, log_id):
 
 @api_view(['GET'])
 @login_required
+@require_hr
 def api_mapping_suggestions(request):
     """
     API للحصول على اقتراحات الربط التلقائي
@@ -609,6 +622,8 @@ def api_mapping_suggestions(request):
 
 @api_view(['POST'])
 @login_required
+@hr_manager_required
+@require_POST
 def api_bulk_link_logs(request):
     """
     API للربط الجماعي
@@ -648,6 +663,8 @@ def api_bulk_link_logs(request):
 
 @api_view(['POST'])
 @login_required
+@hr_manager_required
+@require_POST
 def api_bulk_process_logs(request):
     """
     API للمعالجة الجماعية
@@ -692,6 +709,7 @@ def api_bulk_process_logs(request):
 
 @api_view(['GET'])
 @login_required
+@require_hr
 def api_biometric_stats(request):
     """
     API للحصول على إحصائيات البصمة
@@ -734,6 +752,8 @@ def api_biometric_stats(request):
 
 @api_view(['POST'])
 @login_required
+@hr_manager_required
+@require_POST
 def api_cleanup_old_logs(request):
     """
     API لحذف سجلات البصمة القديمة
@@ -791,6 +811,8 @@ def api_cleanup_old_logs(request):
 
 @api_view(['POST'])
 @login_required
+@hr_manager_required
+@require_POST
 def api_process_all_biometric_logs(request):
     """
     API لمعالجة جميع سجلات البصمات غير المعالجة وتحويلها لسجلات حضور
@@ -858,6 +880,8 @@ def api_process_all_biometric_logs(request):
 
 @api_view(['POST'])
 @login_required
+@hr_manager_required
+@require_POST
 def api_reset_month_processing(request):
     """
     إعادة تعيين علامات المعالجة لسجلات بصمة الشهر الحالي.

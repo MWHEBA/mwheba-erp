@@ -272,9 +272,19 @@ class BiometricBridgeAgent:
         try:
             # جلب السجلات من الماكينة
             records = self.get_attendance_records(self.last_sync_time)
-            
-            # إرسال للسيرفر (حتى لو مافيش سجلات - للـ heartbeat)
-            success = self.send_to_server(records)
+
+            # إرسال للسيرفر على دفعات (500 سجل كحد أقصى) لتجنب تجاوز حد الباتش
+            chunk_size = 500
+            if not records:
+                success = self.send_to_server([])
+            else:
+                success = True
+                for i in range(0, len(records), chunk_size):
+                    chunk = records[i:i + chunk_size]
+                    if not self.send_to_server(chunk):
+                        success = False
+                        break
+
             if success:
                 if records:
                     self.last_sync_time = datetime.now()

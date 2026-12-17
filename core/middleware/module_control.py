@@ -50,6 +50,7 @@ class ModuleAccessMiddleware:
         '/api/supplier-types/': 'suppliers_purchases',
         '/api/accounts/': 'financial',
         '/api/journal-entries/': 'financial',
+        '/hr/api/': 'hr',
     }
     
     CACHE_KEY_MODULES = 'enabled_modules_set'
@@ -84,13 +85,13 @@ class ModuleAccessMiddleware:
             resolved = resolve(path)
             app_name = resolved.app_name
             
-            # إذا كان التطبيق من التطبيقات الأساسية (Core)، اسمح بالمرور فوراً
-            if app_name and app_name in self.CORE_MODULES:
-                return self.get_response(request)
-            
             if app_name:
+                root_app = app_name.split(':')[0]
+                if app_name in self.CORE_MODULES or root_app in self.CORE_MODULES:
+                    return self.get_response(request)
+
                 ns_map = self._get_namespace_map()
-                module_code = ns_map.get(app_name, app_name)
+                module_code = ns_map.get(app_name) or ns_map.get(root_app, root_app)
                 
                 # تخطي لو الموديول الأساسي core
                 if module_code in self.CORE_MODULES:

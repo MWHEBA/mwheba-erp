@@ -17,6 +17,7 @@ from django.db.models import Q, Sum
 from django.utils import timezone
 
 from users.mixins import SmartPermissionRequiredMixin
+from real_estate.views.validation_helpers import parse_decimal_input
 from real_estate.models import (
     MaintenanceFundOperation,
     BuildingFacilitySubledger,
@@ -129,7 +130,7 @@ class MaintenanceFundDepositCreateView(LoginRequiredMixin, SmartPermissionRequir
         project = contract.unit.project
 
         try:
-            amount = Decimal(request.POST.get('amount', '0') or '0')
+            amount = parse_decimal_input(request.POST.get('amount'), default='0', min_val=Decimal('0.01'), allow_zero=False)
         except Exception:
             messages.error(request, _('يرجى التحقق من صحة مبلغ وديعة الصيانة.'))
             return redirect('real_estate:facility_list')
@@ -174,8 +175,8 @@ class MaintenanceFundYieldCreateView(LoginRequiredMixin, SmartPermissionRequired
         project = get_object_or_404(RealEstateProject, pk=project_id)
 
         try:
-            yield_amount = Decimal(request.POST.get('yield_amount', '0') or '0')
-            yield_rate = Decimal(request.POST.get('yield_rate', '0') or '0')
+            yield_amount = parse_decimal_input(request.POST.get('yield_amount'), default='0', min_val=Decimal('0.00'))
+            yield_rate = parse_decimal_input(request.POST.get('yield_rate'), default='0', min_val=Decimal('0.00'), max_val=Decimal('100.00'))
         except Exception:
             messages.error(request, _('يرجى التحقق من صحة مبلغ العائد ومعدل الفائدة.'))
             return redirect('real_estate:facility_list')
@@ -231,7 +232,7 @@ class MaintenanceFundExpenseCreateView(LoginRequiredMixin, SmartPermissionRequir
         project = get_object_or_404(RealEstateProject, pk=project_id)
 
         try:
-            expense_amount = Decimal(request.POST.get('expense_amount', '0') or '0')
+            expense_amount = parse_decimal_input(request.POST.get('expense_amount'), default='0', min_val=Decimal('0.01'), allow_zero=False)
         except Exception:
             messages.error(request, _('يرجى التحقق من صحة مبلغ مصروفات الصيانة.'))
             return redirect('real_estate:facility_list')
@@ -386,9 +387,11 @@ class LegalNoticeCreateView(LoginRequiredMixin, SmartPermissionRequiredMixin, Vi
         channel = request.POST.get('channel', LegalNotice.NoticeChannel.COURT_BAILIFF)
 
         try:
-            overdue_amount = Decimal(request.POST.get('overdue_amount', '0') or '0')
-            penalty_amount = Decimal(request.POST.get('penalty_amount', '0') or '0')
+            overdue_amount = parse_decimal_input(request.POST.get('overdue_amount'), default='0', min_val=Decimal('0.00'))
+            penalty_amount = parse_decimal_input(request.POST.get('penalty_amount'), default='0', min_val=Decimal('0.00'))
             cure_deadline_days = int(request.POST.get('cure_deadline_days', '15') or '15')
+            if cure_deadline_days < 0 or cure_deadline_days > 3650:
+                raise ValueError("invalid deadline days")
         except Exception:
             messages.error(request, _('يرجى التحقق من صحة المبالغ والمهلة المحددة.'))
             return redirect('real_estate:legal_create')
@@ -542,9 +545,9 @@ class LandownerPartnershipCreateView(LoginRequiredMixin, SmartPermissionRequired
         partnership_type = request.POST.get('partnership_type', LandownerPartnership.PartnershipType.UNIT_ALLOCATION)
 
         try:
-            revenue_share = Decimal(request.POST.get('revenue_share_percentage', '0') or '0')
-            land_area = Decimal(request.POST.get('land_area_sqm', '0') or '0')
-            valuation = Decimal(request.POST.get('agreed_land_valuation', '0') or '0')
+            revenue_share = parse_decimal_input(request.POST.get('revenue_share_percentage'), default='0', min_val=Decimal('0.00'), max_val=Decimal('100.00'))
+            land_area = parse_decimal_input(request.POST.get('land_area_sqm'), default='0', min_val=Decimal('0.00'))
+            valuation = parse_decimal_input(request.POST.get('agreed_land_valuation'), default='0', min_val=Decimal('0.00'))
         except Exception:
             messages.error(request, _('يرجى التحقق من صحة النسب والمساحة والتقييم المالي للأرض.'))
             return redirect('real_estate:partnership_create')
@@ -754,9 +757,10 @@ class UnitSwapCreateView(LoginRequiredMixin, SmartPermissionRequiredMixin, View)
         new_unit = get_object_or_404(PropertyUnit, pk=new_unit_id)
 
         try:
-            admin_fee = Decimal(request.POST.get('administrative_fee', '0') or '0')
+            admin_fee = parse_decimal_input(request.POST.get('administrative_fee'), default='0', min_val=Decimal('0.00'))
         except Exception:
-            admin_fee = Decimal('0.00')
+            messages.error(request, _('قيمة المصاريف الإدارية غير صالحة.'))
+            return redirect('real_estate:swap_list')
 
         settlement_method = request.POST.get('settlement_method', UnitSwapRecord.SettlementMethod.RE_AMORTIZE_EXISTING)
         notes = request.POST.get('notes', '').strip()
