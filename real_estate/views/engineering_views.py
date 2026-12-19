@@ -594,7 +594,12 @@ class SnagItemConvertBackchargeView(LoginRequiredMixin, SmartPermissionRequiredM
         from real_estate.services.contractor_service import ContractorProgressService
         snag = get_object_or_404(UnitSnagItem, pk=pk)
 
-        amount = Decimal(str(request.POST.get('amount', '0.00') or '0.00'))
+        from decimal import InvalidOperation
+        try:
+            amount = Decimal(str(request.POST.get('amount', '0.00') or '0.00'))
+        except (InvalidOperation, ValueError, TypeError):
+            messages.error(request, _('قيمة مبلغ الخصم المدخلة غير صالحة.'))
+            return redirect('real_estate:snag_list')
         if amount <= Decimal('0.00'):
             messages.error(request, _('مبلغ الخصم يجب أن يكون أكبر من الصفر.'))
             return redirect('real_estate:snag_list')

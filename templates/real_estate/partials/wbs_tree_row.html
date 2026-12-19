@@ -28,7 +28,7 @@
   </td>
   <td>
     <div class="d-flex align-items-center">
-      <div class="progress flex-grow-1 me-2" style="height: 8px; background-color: var(--bs-gray-200, #e9ecef);">
+      <div class="progress flex-grow-1 me-2" style="height: 8px; background-color: var(--bs-gray-200);">
         <div class="progress-bar {% if item.progress_percentage == 100 %}bg-success{% elif item.progress_percentage > 50 %}bg-primary{% elif item.progress_percentage > 0 %}bg-info{% else %}bg-secondary{% endif %}"
              role="progressbar"
              style="width: {{ item.progress_percentage }}%;"
