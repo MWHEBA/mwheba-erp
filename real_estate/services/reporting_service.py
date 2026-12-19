@@ -768,11 +768,12 @@ class RealEstateReportingService:
             inst_paid_func = inst_paid * rate
             total_installments_collected_func += inst_paid_func
 
-            # شيكات بالحافظة / برسم التحصيل
+            # شيكات بالحافظة / برسم التحصيل (التخصيصات السارية فقط)
             chqs_val = Decimal('0.00')
             if contract.installment_plan_id:
                 chqs_val = ChequeInvoiceAllocation.objects.filter(
                     installment_item__plan_id=contract.installment_plan_id,
+                    allocation_status='APPLIED',
                     cheque__status__in=vault_statuses
                 ).aggregate(s=Sum('allocated_amount'))['s'] or Decimal('0.00')
             chqs_val_func = chqs_val * rate
@@ -900,7 +901,7 @@ class RealEstateReportingService:
                 'unit': unit,
                 'unit_code': unit.unit_code,
                 'block_name': unit.block.name if unit.block else "-",
-                'floor_name': unit.floor.name if unit.floor else f"الدور {unit.floor.floor_number}" if unit.floor else "-",
+                'floor_name': (unit.floor.name or f"الدور {unit.floor.floor_number}") if unit.floor else "-",
                 'unit_type': unit.get_unit_type_display(),
                 'net_area': unit.net_area,
                 'gross_area': unit.gross_area,
