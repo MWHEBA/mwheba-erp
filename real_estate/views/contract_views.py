@@ -10,6 +10,7 @@ from django.template.loader import render_to_string
 from django.core.paginator import Paginator
 from django.core.exceptions import ValidationError
 from django.contrib import messages
+from django.db import transaction
 from django.db.models import Q, Sum
 from django.utils import timezone
 
@@ -47,8 +48,8 @@ class ContractListView(LoginRequiredMixin, SmartPermissionRequiredMixin, View):
         if status_filter:
             contracts_qs = contracts_qs.filter(status=status_filter)
 
-        if project_id:
-            contracts_qs = contracts_qs.filter(project_id=project_id)
+        if project_id and project_id.isdigit():
+            contracts_qs = contracts_qs.filter(project_id=int(project_id))
 
         paginator = Paginator(contracts_qs, 15)
         page_number = request.GET.get('page', 1)
@@ -87,7 +88,7 @@ class ContractListView(LoginRequiredMixin, SmartPermissionRequiredMixin, View):
         if request.user.has_perm('real_estate.add_propertycontract') or request.user.is_superuser:
             header_buttons.append({
                 'url': reverse('real_estate:contract_create'),
-                'label': _('إبرام عقد جديد'),
+                'text': _('إبرام عقد جديد'),
                 'icon': 'fa-file-signature',
                 'class': 'btn-primary'
             })
@@ -141,21 +142,21 @@ class ContractDetailView(LoginRequiredMixin, SmartPermissionRequiredMixin, View)
         header_buttons = [
             {
                 'url': reverse('real_estate:contract_print', kwargs={'pk': contract.pk}),
-                'label': _('طباعة العقد الرسمي'),
+                'text': _('طباعة العقد الرسمي'),
                 'icon': 'fa-print',
                 'class': 'btn-primary',
                 'target': '_blank'
             },
             {
                 'url': reverse('real_estate:contract_statement_print', kwargs={'pk': contract.pk}),
-                'label': _('طباعة كشف الحساب'),
+                'text': _('طباعة كشف الحساب'),
                 'icon': 'fa-file-invoice-dollar',
                 'class': 'btn-outline-primary',
                 'target': '_blank'
             },
             {
                 'url': reverse('real_estate:contract_clearance_print', kwargs={'pk': contract.pk}),
-                'label': _('شهادة المخالصة المالية'),
+                'text': _('شهادة المخالصة المالية'),
                 'icon': 'fa-certificate',
                 'class': 'btn-outline-success',
                 'target': '_blank'
@@ -165,7 +166,7 @@ class ContractDetailView(LoginRequiredMixin, SmartPermissionRequiredMixin, View)
         if contract.status in ['ACTIVE', 'COMPLETED'] and contract.unit.status not in ['DELIVERED', 'DELIVERED_DEEMED']:
             header_buttons.append({
                 'url': f"{reverse('real_estate:handover_create')}?contract_id={contract.pk}",
-                'label': _('تحرير محضر تسليم الوحدة'),
+                'text': _('تحرير محضر تسليم الوحدة'),
                 'icon': 'fa-key',
                 'class': 'btn-outline-warning'
             })
@@ -332,6 +333,7 @@ class ContractCreateView(LoginRequiredMixin, SmartPermissionRequiredMixin, View)
             account_type__category='asset',
             code__startswith='111'
         )
+        # مسؤولو المبيعات
         from django.contrib.auth import get_user_model
         User = get_user_model()
         brokers = RealEstateBroker.objects.filter(is_active=True)
@@ -362,8 +364,14 @@ class ContractCreateView(LoginRequiredMixin, SmartPermissionRequiredMixin, View)
         booking_id = request.POST.get('booking_id')
         customer_id = request.POST.get('customer')
         unit_id = request.POST.get('unit')
-        contract_price = Decimal(str(request.POST.get('final_contract_price', '0.00') or '0.00'))
-        down_payment = Decimal(str(request.POST.get('down_payment', '0.00') or '0.00'))
+        try:
+            contract_price = Decimal(str(request.POST.get('final_contract_price', '0.00') or '0.00'))
+            down_payment = Decimal(str(request.POST.get('down_payment', '0.00') or '0.00'))
+            if not contract_price.is_finite() or not down_payment.is_finite():
+                raise InvalidOperation("non-finite")
+        except (InvalidOperation, ValueError, TypeError):
+            messages.error(request, _('قيمة العقد أو المقدم غير صالحة.'))
+            return redirect('real_estate:contract_create')
         
         # تحويل وضبط تواريخ التعاقد والتسليم بدقة
         contract_date_raw = request.POST.get('contract_date')
@@ -398,7 +406,19 @@ class ContractCreateView(LoginRequiredMixin, SmartPermissionRequiredMixin, View)
         payment_account_id = request.POST.get('payment_account')
         contract_tax_structure = request.POST.get('contract_tax_structure') or PropertyContract.ContractTaxStructure.UNIFIED_SPA
         primary_owner_share_raw = request.POST.get('primary_owner_share')
-        primary_owner_share = Decimal(str(primary_owner_share_raw)) if primary_owner_share_raw else None
+        try:
+            primary_owner_share = Decimal(str(primary_owner_share_raw)) if primary_owner_share_raw else None
+            broker_commission_rate_raw = request.POST.get('broker_commission_rate')
+            broker_commission_rate = Decimal(str(broker_commission_rate_raw)) if broker_commission_rate_raw else None
+            parking_slot_price = Decimal(str(request.POST.get('parking_slot_price', '0.00') or '0.00'))
+            storage_locker_price = Decimal(str(request.POST.get('storage_locker_price', '0.00') or '0.00'))
+            finishing_meter_rate = Decimal(str(request.POST.get('finishing_meter_rate', '0.00') or '0.00'))
+            finishing_total_amount = Decimal(str(request.POST.get('finishing_total_amount', '0.00') or '0.00'))
+            utilities_deposit_amount = Decimal(str(request.POST.get('utilities_deposit_amount', '0.00') or '0.00'))
+            maintenance_deposit_amount = Decimal(str(request.POST.get('maintenance_deposit_amount', '0.00') or '0.00'))
+        except (InvalidOperation, ValueError, TypeError):
+            messages.error(request, _('بعض القيم الرقمية المدخلة (النسب أو الملحقات) غير صالحة.'))
+            return redirect('real_estate:contract_create')
 
         # استخراج خيارات الأقساط والوسيط والتجهيزات
         number_of_installments_raw = request.POST.get('number_of_installments')
@@ -414,20 +434,11 @@ class ContractCreateView(LoginRequiredMixin, SmartPermissionRequiredMixin, View)
                 first_installment_date = None
 
         broker_id = request.POST.get('broker') or request.POST.get('broker_id')
-        broker_commission_rate_raw = request.POST.get('broker_commission_rate')
-        broker_commission_rate = Decimal(str(broker_commission_rate_raw)) if broker_commission_rate_raw else None
-        broker = RealEstateBroker.objects.filter(pk=broker_id, is_active=True).first() if broker_id else None
-
         # التجهيزات والملحقات
         parking_slot_code = request.POST.get('parking_slot_code', '').strip()
-        parking_slot_price = Decimal(str(request.POST.get('parking_slot_price', '0.00') or '0.00'))
         storage_locker_code = request.POST.get('storage_locker_code', '').strip()
-        storage_locker_price = Decimal(str(request.POST.get('storage_locker_price', '0.00') or '0.00'))
-        finishing_meter_rate = Decimal(str(request.POST.get('finishing_meter_rate', '0.00') or '0.00'))
-        finishing_total_amount = Decimal(str(request.POST.get('finishing_total_amount', '0.00') or '0.00'))
-        utilities_deposit_amount = Decimal(str(request.POST.get('utilities_deposit_amount', '0.00') or '0.00'))
-        maintenance_deposit_amount = Decimal(str(request.POST.get('maintenance_deposit_amount', '0.00') or '0.00'))
 
+        broker = RealEstateBroker.objects.filter(pk=broker_id, is_active=True).first() if broker_id else None
         # مسؤولو المبيعات
         from django.contrib.auth import get_user_model
         User = get_user_model()
@@ -548,10 +559,14 @@ class ContractCreateView(LoginRequiredMixin, SmartPermissionRequiredMixin, View)
             messages.error(request, _('نسبة ملكية العميل الرئيسي يجب أن تكون بين 0.00% و 100.00%.'))
             return redirect('real_estate:contract_create')
 
-        co_share_sum = sum(
-            Decimal(str(item.get('share_percentage', '0'))).quantize(Decimal('0.01'))
-            for item in co_owners_data
-        )
+        try:
+            co_share_sum = sum(
+                Decimal(str(item.get('share_percentage', '0'))).quantize(Decimal('0.01'))
+                for item in co_owners_data
+            )
+        except (InvalidOperation, ValueError, TypeError):
+            messages.error(request, _('نسب ملكية الشركاء غير صالحة.'))
+            return redirect('real_estate:contract_create')
         if p_share + co_share_sum != Decimal('100.00'):
             messages.error(request, _('إجمالي نسب الملكية في العقد يجب أن يساوي 100.00% بالضبط.'))
             return redirect('real_estate:contract_create')

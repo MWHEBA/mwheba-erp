@@ -431,7 +431,7 @@ document.addEventListener('DOMContentLoaded', function() {
           }
           setTimeout(function() {
             window.location.reload();
-          }, 1500);
+          }, 3100);
         } else {
           if (submitBtn) submitBtn.disabled = false;
           const msg = (res.body && res.body.message) ? res.body.message : '{% trans "حدث خطأ أثناء معالجة الطلب." %}';

@@ -11,13 +11,12 @@
       margin: 15mm;
     }
     body {
-      font-family: 'Tajawal', sans-serif;
-      background-color: #ffffff;
-      color: #1a1a1a;
+      background-color: var(--bs-body-bg);
+      color: var(--bs-body-color);
       padding: 20px;
     }
     .clearance-certificate {
-      border: 2px solid #2b4c7e;
+      border: 2px solid var(--bs-primary);
       padding: 30px;
       position: relative;
     }
@@ -27,7 +26,8 @@
       left: 50%;
       transform: translate(-50%, -50%) rotate(-30deg);
       font-size: 5rem;
-      color: rgba(43, 76, 126, 0.04);
+      color: var(--bs-primary);
+      opacity: 0.04;
       font-weight: bold;
       pointer-events: none;
       white-space: nowrap;
@@ -35,7 +35,7 @@
     @media print {
       .no-print { display: none !important; }
       body { padding: 0; }
-      .clearance-certificate { border: 2px solid #000; }
+      .clearance-certificate { border: 2px solid var(--bs-dark); }
     }
   </style>
 </head>

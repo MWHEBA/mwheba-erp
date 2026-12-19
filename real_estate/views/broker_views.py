@@ -73,7 +73,7 @@ class BrokerListView(LoginRequiredMixin, SmartPermissionRequiredMixin, View):
         if request.user.has_perm('real_estate.add_realestatebroker') or request.user.is_superuser:
             header_buttons.append({
                 'url': reverse('real_estate:broker_create'),
-                'label': _('وسيط عقاري جديد'),
+                'text': _('وسيط عقاري جديد'),
                 'icon': 'fa-plus',
                 'class': 'btn-primary'
             })
@@ -128,7 +128,7 @@ class BrokerDetailView(LoginRequiredMixin, SmartPermissionRequiredMixin, View):
         if request.user.has_perm('real_estate.change_realestatebroker') or request.user.is_superuser:
             header_buttons.append({
                 'url': reverse('real_estate:broker_update', kwargs={'pk': broker.pk}),
-                'label': _('تعديل البيانات'),
+                'text': _('تعديل البيانات'),
                 'icon': 'fa-edit',
                 'class': 'btn-outline-primary'
             })
@@ -374,7 +374,13 @@ class BrokerCommissionPayoutView(LoginRequiredMixin, SmartPermissionRequiredMixi
 
     def post(self, request, pk):
         commission = get_object_or_404(BrokerCommission, pk=pk)
-        tranche_num = int(request.POST.get('tranche', 1))
+        try:
+            tranche_num = int(request.POST.get('tranche', 1))
+        except (ValueError, TypeError):
+            messages.error(request, _('رقم الشريحة غير صالح.'))
+            return _safe_referer_redirect(
+                request, reverse('real_estate:broker_detail', kwargs={'pk': commission.broker.pk})
+            )
         account_id = request.POST.get('payment_account')
 
         if not account_id:
@@ -392,9 +398,10 @@ class BrokerCommissionPayoutView(LoginRequiredMixin, SmartPermissionRequiredMixi
                 payment_account=payment_account,
                 user=request.user
             )
+            entry_ref = getattr(entry, 'entry_number', None) or getattr(entry, 'number', None) or f"#{entry.id}"
             messages.success(request, _('تم صرف الشريحة %(num)d بنجاح وترحيل القيد رقم %(entry)s.') % {
                 'num': tranche_num,
-                'entry': entry.entry_number
+                'entry': entry_ref
             })
         except Exception as e:
             messages.error(request, str(e))
@@ -422,7 +429,16 @@ class BrokerAssignContractView(LoginRequiredMixin, SmartPermissionRequiredMixin,
             return redirect('real_estate:contract_detail', pk=contract.pk)
 
         broker = get_object_or_404(RealEstateBroker, pk=broker_id)
-        rate_dec = Decimal(str(rate)) if rate else None
+        try:
+            rate_dec = parse_decimal_input(
+                rate,
+                default=None,
+                min_val=Decimal('0.00'),
+                max_val=Decimal('100.00'),
+            ) if rate else None
+        except ValueError:
+            messages.error(request, _('نسبة العمولة غير صالحة (يجب أن تكون بين 0 و 100).'))
+            return redirect('real_estate:contract_detail', pk=contract.pk)
 
         try:
             comm = BrokerCommissionService.assign_broker_to_contract(

@@ -7,6 +7,7 @@ from django.urls import reverse
 from django.utils.translation import gettext_lazy as _
 from django.http import JsonResponse, HttpResponseForbidden
 from django.template.loader import render_to_string
+from django.core.exceptions import ValidationError
 from django.core.paginator import Paginator
 from django.db.models import Q, Sum
 
@@ -42,8 +43,8 @@ class BookingListView(LoginRequiredMixin, SmartPermissionRequiredMixin, View):
         if status_filter:
             bookings_qs = bookings_qs.filter(status=status_filter)
 
-        if project_id:
-            bookings_qs = bookings_qs.filter(unit__project_id=project_id)
+        if project_id and project_id.isdigit():
+            bookings_qs = bookings_qs.filter(unit__project_id=int(project_id))
 
         paginator = Paginator(bookings_qs, 15)
         page_number = request.GET.get('page', 1)
@@ -462,7 +463,7 @@ class BookingRecoveryListView(LoginRequiredMixin, SmartPermissionRequiredMixin, 
         header_buttons = [
             {
                 'url': reverse('real_estate:booking_list'),
-                'label': _('قائمة استمارات الحجز'),
+                'text': _('قائمة استمارات الحجز'),
                 'icon': 'fa-calendar-check',
                 'class': 'btn-outline-secondary',
             }
