@@ -49,8 +49,8 @@
                 </div>
 
                 <div class="col-12 col-md-4">
-                  <label for="id_floor" class="form-label text-dark">{% trans "الطابق المعماري" %}</label>
-                  <select name="floor" id="id_floor" class="form-select select2-filter" dir="rtl">
+                  <label for="id_floor" class="form-label fw-semibold text-dark">{% trans "الطابق المعماري" %} <span class="text-danger">*</span></label>
+                  <select name="floor" id="id_floor" class="form-select select2-filter" dir="rtl" required>
                     <option value="">{% trans "اختر الطابق..." %}</option>
                     {% for fl in floors %}
                     <option value="{{ fl.id }}" {% if unit.floor_id == fl.id %}selected{% endif %}>{{ fl.name|default:fl.floor_number }}</option>

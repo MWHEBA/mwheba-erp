@@ -83,7 +83,7 @@ class UnitListView(LoginRequiredMixin, SmartPermissionRequiredMixin, View):
         if request.user.has_perm('real_estate.add_propertyunit') or request.user.is_superuser:
             header_buttons.append({
                 'url': reverse('real_estate:unit_create'),
-                'label': _('وحدة جديدة'),
+                'text': _('وحدة جديدة'),
                 'icon': 'fa-plus',
                 'class': 'btn-primary'
             })
@@ -133,7 +133,7 @@ class UnitDetailView(LoginRequiredMixin, SmartPermissionRequiredMixin, View):
         if unit.project:
             header_buttons.append({
                 'url': reverse('real_estate:project_matrix', kwargs={'project_id': unit.project_id}),
-                'label': _('المصفوفة المعمارية'),
+                'text': _('المصفوفة المعمارية'),
                 'icon': 'fa-th',
                 'class': 'btn-outline-primary'
             })
@@ -141,7 +141,7 @@ class UnitDetailView(LoginRequiredMixin, SmartPermissionRequiredMixin, View):
         if request.user.has_perm('real_estate.change_propertyunit') or request.user.is_superuser:
             header_buttons.append({
                 'url': reverse('real_estate:unit_update', kwargs={'pk': unit.pk}),
-                'label': _('تعديل الوحدة'),
+                'text': _('تعديل الوحدة'),
                 'icon': 'fa-edit',
                 'class': 'btn-secondary'
             })
@@ -198,25 +198,39 @@ class UnitCreateView(LoginRequiredMixin, SmartPermissionRequiredMixin, View):
         floor_id = request.POST.get('floor') or None
         unit_code = request.POST.get('unit_code', '').strip().upper()
         unit_type = request.POST.get('unit_type', PropertyUnit.UnitType.APARTMENT)
-        gross_area = Decimal(str(request.POST.get('gross_area', '0.00') or '0.00'))
-        net_area = Decimal(str(request.POST.get('net_area', '0.00') or '0.00'))
-        terrace_area = Decimal(str(request.POST.get('terrace_area', '0.00') or '0.00'))
-        garden_area = Decimal(str(request.POST.get('garden_area', '0.00') or '0.00'))
-        meter_price = Decimal(str(request.POST.get('meter_price', '0.00') or '0.00'))
-        garden_price = Decimal(str(request.POST.get('garden_price', '0.00') or '0.00'))
-        parking_price = Decimal(str(request.POST.get('parking_price', '0.00') or '0.00'))
         orientation = request.POST.get('orientation', PropertyUnit.Orientation.NORTH)
         view_type = request.POST.get('view_type', PropertyUnit.ViewType.MAIN_STREET)
         is_corner = bool(request.POST.get('is_corner', False))
         finishing_type = request.POST.get('finishing_type', PropertyUnit.FinishingType.SEMI_FINISHED)
 
-        if not project_id or not unit_code or gross_area <= Decimal('0.00') or meter_price <= Decimal('0.00'):
-            messages.error(request, _('يرجى استكمال البيانات الإلزامية للوحدة (المشروع، الكود، المساحة، وسعر المتر).'))
+        try:
+            gross_area = parse_decimal_input(request.POST.get('gross_area'), default='0.00', min_val=Decimal('0.00'))
+            net_area = parse_decimal_input(request.POST.get('net_area'), default='0.00', min_val=Decimal('0.00'))
+            terrace_area = parse_decimal_input(request.POST.get('terrace_area'), default='0.00', min_val=Decimal('0.00'))
+            garden_area = parse_decimal_input(request.POST.get('garden_area'), default='0.00', min_val=Decimal('0.00'))
+            meter_price = parse_decimal_input(request.POST.get('meter_price'), default='0.00', min_val=Decimal('0.00'))
+            garden_price = parse_decimal_input(request.POST.get('garden_price'), default='0.00', min_val=Decimal('0.00'))
+            parking_price = parse_decimal_input(request.POST.get('parking_price'), default='0.00', min_val=Decimal('0.00'))
+        except ValueError:
+            messages.error(request, _('قيم المساحات والأسعار يجب أن تكون أرقاماً صالحة وغير سالبة.'))
+            return redirect('real_estate:unit_create')
+
+        if not project_id or not floor_id or not unit_code or gross_area <= Decimal('0.00') or meter_price <= Decimal('0.00'):
+            messages.error(request, _('يرجى استكمال البيانات الإلزامية للوحدة (المشروع، الطابق، الكود، المساحة، وسعر المتر).'))
+            return redirect('real_estate:unit_create')
+
+        resolved_net_area = net_area if net_area > Decimal('0.00') else gross_area
+        if resolved_net_area > gross_area:
+            messages.error(request, _('المساحة الإجمالية للوحدة يجب ألا تقل عن المساحة الصافية.'))
+            return redirect('real_estate:unit_create')
+
+        if PropertyUnit.objects.filter(unit_code=unit_code).exists():
+            messages.error(request, _('كود الوحدة مسجل مسبقاً، يرجى اختيار كود آخر.'))
             return redirect('real_estate:unit_create')
 
         project = get_object_or_404(RealEstateProject, pk=project_id)
         block = PropertyBlock.objects.filter(pk=block_id).first() if block_id else None
-        floor = PropertyFloor.objects.filter(pk=floor_id).first() if floor_id else None
+        floor = get_object_or_404(PropertyFloor, pk=floor_id)
 
         unit = PropertyUnit.objects.create(
             project=project,
@@ -225,7 +239,7 @@ class UnitCreateView(LoginRequiredMixin, SmartPermissionRequiredMixin, View):
             unit_code=unit_code,
             unit_type=unit_type,
             gross_area=gross_area,
-            net_area=net_area if net_area > Decimal('0.00') else gross_area,
+            net_area=resolved_net_area,
             terrace_area=terrace_area,
             garden_area=garden_area,
             meter_price=meter_price,
@@ -297,6 +311,10 @@ class UnitUpdateView(LoginRequiredMixin, SmartPermissionRequiredMixin, View):
         unit.view_type = request.POST.get('view_type', unit.view_type)
         unit.is_corner = bool(request.POST.get('is_corner', False))
         unit.finishing_type = request.POST.get('finishing_type', unit.finishing_type)
+
+        if unit.net_area > unit.gross_area:
+            messages.error(request, _('المساحة الإجمالية للوحدة يجب ألا تقل عن المساحة الصافية.'))
+            return redirect('real_estate:unit_update', pk=unit.pk)
 
         unit.base_price = (unit.gross_area * unit.meter_price).quantize(Decimal('0.01'))
         unit.total_price = (unit.base_price + unit.garden_price + unit.parking_price).quantize(Decimal('0.01'))

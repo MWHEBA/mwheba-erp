@@ -6,7 +6,7 @@ Matrix Views - عروض مصفوفة الوحدات المعمارية التف�
 """
 import json
 import datetime
-from decimal import Decimal
+from decimal import Decimal, InvalidOperation
 from django.shortcuts import render, get_object_or_404
 from django.views import View
 from django.http import JsonResponse
@@ -78,6 +78,8 @@ class ProjectMatrixView(LoginRequiredMixin, SmartPermissionRequiredMixin, View):
                 blocked_count += 1
 
             fl = unit.floor
+            if not fl:
+                continue
             if fl.id not in floors_dict:
                 floors_dict[fl.id] = {
                     'floor': fl,
@@ -175,8 +177,8 @@ class ApiUnitDetailView(LoginRequiredMixin, SmartPermissionRequiredMixin, View):
             'unit_code': unit.unit_code,
             'project_name': unit.project.name,
             'block_name': unit.block.name if unit.block else '-',
-            'floor_name': unit.floor.name,
-            'floor_type': unit.floor.get_floor_type_display(),
+            'floor_name': unit.floor.name if unit.floor else '-',
+            'floor_type': unit.floor.get_floor_type_display() if unit.floor else '-',
             'unit_type': unit.get_unit_type_display(),
             'status': unit.status,
             'status_display': unit.get_status_display(),
@@ -187,6 +189,7 @@ class ApiUnitDetailView(LoginRequiredMixin, SmartPermissionRequiredMixin, View):
             'loading_ratio': str(unit.loading_ratio),
             'meter_price': str(unit.meter_price),
             'total_price': str(unit.total_price),
+            'currency': '',
             'current_booking': booking_data,
         }
         return JsonResponse({'success': True, 'unit': data})
@@ -205,7 +208,10 @@ class ApiBookUnitView(LoginRequiredMixin, SmartPermissionRequiredMixin, View):
             body = request.POST
 
         customer_id = body.get('customer_id') or body.get('customer')
-        holding_deposit = Decimal(str(body.get('holding_deposit', '0.00') or '0.00'))
+        try:
+            holding_deposit = Decimal(str(body.get('holding_deposit', '0.00') or '0.00'))
+        except (InvalidOperation, ValueError, TypeError):
+            return JsonResponse({'success': False, 'message': _('قيمة جدية الحجز غير صالحة.')}, status=400)
         expiry_date_str = body.get('expiry_date')
         expiry_days = body.get('expiry_days')
         notes = body.get('notes', '')

@@ -212,7 +212,7 @@ document.addEventListener('DOMContentLoaded', function() {
       modalFooter.innerHTML = '<button type="button" class="btn btn-secondary px-3" data-bs-dismiss="modal">{% trans "إغلاق" %}</button>';
       unitModal.show();
 
-      fetch(`/real-estate/api/units/${unitId}/detail/`, {
+      fetch(`/real-estate/api/units/${unitId}/`, {
         headers: { 'X-Requested-With': 'XMLHttpRequest' }
       })
       .then(response => response.json())
@@ -254,11 +254,11 @@ document.addEventListener('DOMContentLoaded', function() {
               <div class="col-12"><hr class="my-1 opacity-25"></div>
               <div class="col-6 col-md-6">
                 <span class="text-muted d-block small">{% trans "سعر المتر" %}</span>
-                <span class="fs-5 fw-bold text-secondary">${Number(u.meter_price).toLocaleString()} ${u.currency}</span>
+                <span class="fs-5 fw-bold text-secondary">${Number(u.meter_price).toLocaleString()} ${u.currency || ''}</span>
               </div>
               <div class="col-6 col-md-6 text-md-end">
                 <span class="text-muted d-block small">{% trans "السعر الإجمالي للوحدة" %}</span>
-                <span class="fs-4 fw-bold text-success">${Number(u.total_price).toLocaleString()} ${u.currency}</span>
+                <span class="fs-4 fw-bold text-success">${Number(u.total_price).toLocaleString()} ${u.currency || ''}</span>
               </div>
             </div>
           `;
@@ -347,7 +347,7 @@ document.addEventListener('DOMContentLoaded', function() {
           }
           setTimeout(() => {
             window.location.reload();
-          }, 1500);
+          }, 3100);
         } else {
           if (typeof window.showNotification === 'function') {
             window.showNotification(data.message || '{% trans "تعذر استكمال الحجز." %}', 'error');

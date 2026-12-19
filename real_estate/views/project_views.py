@@ -13,6 +13,7 @@ from django.db.models import Q, Count, Sum
 
 from users.mixins import SmartPermissionRequiredMixin
 from real_estate.models import RealEstateProject, PropertyBlock, PropertyFloor, PropertyUnit
+from real_estate.views.validation_helpers import parse_decimal_input
 from financial.models.chart_of_accounts import ChartOfAccounts
 from financial.models.currency import Currency
 
@@ -84,7 +85,7 @@ class ProjectListView(LoginRequiredMixin, SmartPermissionRequiredMixin, View):
         if request.user.has_perm('real_estate.add_realestateproject') or request.user.is_superuser:
             header_buttons.append({
                 'url': reverse('real_estate:project_create'),
-                'label': _('مشروع جديد'),
+                'text': _('مشروع جديد'),
                 'icon': 'fa-plus',
                 'class': 'btn-primary'
             })
@@ -134,13 +135,13 @@ class ProjectDetailView(LoginRequiredMixin, SmartPermissionRequiredMixin, View):
         header_buttons = [
             {
                 'url': reverse('real_estate:project_matrix', kwargs={'project_id': project.id}),
-                'label': _('المصفوفة المعمارية'),
+                'text': _('المصفوفة المعمارية'),
                 'icon': 'fa-th',
                 'class': 'btn-outline-primary'
             },
             {
                 'url': reverse('real_estate:project_pricing', kwargs={'project_id': project.id}),
-                'label': _('مصفوفة التسعير'),
+                'text': _('مصفوفة التسعير'),
                 'icon': 'fa-tags',
                 'class': 'btn-outline-secondary'
             }
@@ -149,7 +150,7 @@ class ProjectDetailView(LoginRequiredMixin, SmartPermissionRequiredMixin, View):
         if request.user.has_perm('real_estate.change_realestateproject') or request.user.is_superuser:
             header_buttons.append({
                 'url': reverse('real_estate:project_update', kwargs={'pk': project.id}),
-                'label': _('تعديل المشروع'),
+                'text': _('تعديل المشروع'),
                 'icon': 'fa-edit',
                 'class': 'btn-primary'
             })
@@ -205,17 +206,26 @@ class ProjectCreateView(LoginRequiredMixin, SmartPermissionRequiredMixin, View):
         name = request.POST.get('name', '').strip()
         project_type = request.POST.get('project_type', RealEstateProject.ProjectType.RESIDENTIAL)
         status = request.POST.get('status', RealEstateProject.ProjectStatus.PLANNING)
-        total_land_area = Decimal(str(request.POST.get('total_land_area', '0.00') or '0.00'))
-        gross_built_area = Decimal(str(request.POST.get('gross_built_area', '0.00') or '0.00'))
         start_date = request.POST.get('start_date') or None
         expected_completion_date = request.POST.get('expected_completion_date') or None
         escrow_account_id = request.POST.get('escrow_account') or None
 
-        escrow_account = ChartOfAccounts.objects.filter(pk=escrow_account_id).first() if escrow_account_id else None
-
         if not code or not name:
             messages.error(request, _('يرجى إدخال كود واسم المشروع.'))
             return redirect('real_estate:project_create')
+
+        if RealEstateProject.objects.filter(code=code).exists():
+            messages.error(request, _('كود المشروع مسجل مسبقاً، يرجى اختيار كود آخر.'))
+            return redirect('real_estate:project_create')
+
+        try:
+            total_land_area = parse_decimal_input(request.POST.get('total_land_area'), default='0.00', min_val=Decimal('0.00'))
+            gross_built_area = parse_decimal_input(request.POST.get('gross_built_area'), default='0.00', min_val=Decimal('0.00'))
+        except ValueError:
+            messages.error(request, _('قيم المساحات يجب أن تكون أرقاماً صالحة وغير سالبة.'))
+            return redirect('real_estate:project_create')
+
+        escrow_account = ChartOfAccounts.objects.filter(pk=escrow_account_id).first() if escrow_account_id else None
 
         project = RealEstateProject.objects.create(
             code=code,
@@ -266,22 +276,22 @@ class ProjectUpdateView(LoginRequiredMixin, SmartPermissionRequiredMixin, View):
         return render(request, 'real_estate/project_form.html', context)
 
     def post(self, request, pk):
-        project = get_object_or_404(RealEstateProject, pk=pk, is_active=True)
+        project = get_object_or_404(RealEstateProject, pk=pk, is_archived=False)
         project.name = request.POST.get('name', '').strip() or project.name
         project.project_type = request.POST.get('project_type', project.project_type)
         project.status = request.POST.get('status', project.status)
-        project.city = request.POST.get('city', '').strip()
-        project.district = request.POST.get('district', '').strip()
-        project.total_land_area = Decimal(str(request.POST.get('total_land_area', '0.00') or '0.00'))
-        project.gross_built_area = Decimal(str(request.POST.get('gross_built_area', '0.00') or '0.00'))
+        try:
+            project.total_land_area = parse_decimal_input(request.POST.get('total_land_area'), default='0.00', min_val=Decimal('0.00'))
+            project.gross_built_area = parse_decimal_input(request.POST.get('gross_built_area'), default='0.00', min_val=Decimal('0.00'))
+        except ValueError:
+            messages.error(request, _('قيم المساحات يجب أن تكون أرقاماً صالحة وغير سالبة.'))
+            return redirect('real_estate:project_update', pk=project.pk)
+
         project.start_date = request.POST.get('start_date') or project.start_date
         project.expected_completion_date = request.POST.get('expected_completion_date') or project.expected_completion_date
 
         escrow_id = request.POST.get('escrow_account') or None
         project.escrow_account = ChartOfAccounts.objects.filter(pk=escrow_id).first() if escrow_id else None
-
-        curr_id = request.POST.get('currency') or None
-        project.currency = Currency.objects.filter(pk=curr_id).first() if curr_id else None
 
         project.save()
         messages.success(request, _('تم تحديث بيانات المشروع بنجاح.'))
