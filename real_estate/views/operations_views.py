@@ -324,7 +324,7 @@ class LegalNoticeListView(LoginRequiredMixin, SmartPermissionRequiredMixin, View
         if request.user.has_perm('real_estate.add_legalnotice') or request.user.is_superuser:
             header_buttons.append({
                 'url': reverse('real_estate:legal_create'),
-                'label': _('إصدار إنذار قانوني'),
+                'text': _('إصدار إنذار قانوني'),
                 'icon': 'fa-plus',
                 'class': 'btn-primary'
             })
@@ -489,7 +489,7 @@ class LandownerPartnershipListView(LoginRequiredMixin, SmartPermissionRequiredMi
         if request.user.has_perm('real_estate.add_landownerpartnership') or request.user.is_superuser:
             header_buttons.append({
                 'url': reverse('real_estate:partnership_create'),
-                'label': _('شراكة أرض جديدة'),
+                'text': _('شراكة أرض جديدة'),
                 'icon': 'fa-plus',
                 'class': 'btn-primary'
             })
@@ -694,7 +694,7 @@ class UnitSwapListView(LoginRequiredMixin, SmartPermissionRequiredMixin, View):
         if request.user.has_perm('real_estate.add_unitswaprecord') or request.user.is_superuser:
             header_buttons.append({
                 'url': reverse('real_estate:swap_create'),
-                'label': _('طلب استبدال وحدة'),
+                'text': _('طلب استبدال وحدة'),
                 'icon': 'fa-exchange-alt',
                 'class': 'btn-primary'
             })

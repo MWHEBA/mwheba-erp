@@ -110,19 +110,19 @@ class FinishingOrderListView(LoginRequiredMixin, SmartPermissionRequiredMixin, L
         context['header_buttons'] = [
             {
                 'url': reverse('real_estate:finishing_kanban'),
-                'label': _('لوحة كانبان'),
+                'text': _('لوحة كانبان'),
                 'icon': 'fa-columns',
                 'class': 'btn-outline-secondary'
             },
             {
                 'url': reverse('real_estate:finishing_catalog'),
-                'label': _('دليل المواصفات والباقات'),
+                'text': _('دليل المواصفات والباقات'),
                 'icon': 'fa-palette',
                 'class': 'btn-outline-secondary'
             },
             {
                 'url': reverse('real_estate:finishing_order_create'),
-                'label': _('طلب تشطيب جديد'),
+                'text': _('طلب تشطيب جديد'),
                 'icon': 'fa-plus',
                 'class': 'btn-primary'
             }
@@ -221,13 +221,13 @@ class FinishingOrderDetailView(LoginRequiredMixin, SmartPermissionRequiredMixin,
         context['header_buttons'] = [
             {
                 'url': reverse('real_estate:finishing_order_wizard', kwargs={'pk': order.pk}),
-                'label': _('ساحر ومقايسة الفراغات'),
+                'text': _('ساحر ومقايسة الفراغات'),
                 'icon': 'fa-magic',
                 'class': 'btn-primary'
             },
             {
                 'url': reverse('real_estate:finishing_order_print', kwargs={'pk': order.pk}),
-                'label': _('طباعة المقايسة والكراسة'),
+                'text': _('طباعة المقايسة والكراسة'),
                 'icon': 'fa-print',
                 'class': 'btn-outline-secondary',
                 'target': '_blank'

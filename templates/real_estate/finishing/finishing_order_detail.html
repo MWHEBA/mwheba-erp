@@ -448,7 +448,7 @@ function deleteFinishingItem(itemId) {
       }
       const row = document.getElementById('item-row-' + itemId);
       if (row) row.remove();
-      setTimeout(() => window.location.reload(), 1200);
+      setTimeout(() => window.location.reload(), 3100);
     } else {
       alert(data.message || "{% trans 'حدث خطأ أثناء حذف البند' %}");
     }
@@ -479,7 +479,7 @@ document.getElementById('generateInstallmentsForm')?.addEventListener('submit', 
       if (typeof window.showNotification === 'function') {
         window.showNotification(data.message, 'success');
       }
-      setTimeout(() => window.location.reload(), 1500);
+      setTimeout(() => window.location.reload(), 3100);
     } else {
       btn.disabled = false;
       btn.innerHTML = '<i class="fas fa-check me-1"></i>{% trans "توليد الأقساط" %}';

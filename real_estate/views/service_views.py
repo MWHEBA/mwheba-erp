@@ -99,7 +99,7 @@ class HandoverReceiptListView(LoginRequiredMixin, SmartPermissionRequiredMixin, 
         if request.user.has_perm('real_estate.add_propertyhandoverreceipt') or request.user.is_superuser:
             header_buttons.append({
                 'url': reverse('real_estate:handover_create'),
-                'label': _('محضر تسليم جديد'),
+                'text': _('محضر تسليم جديد'),
                 'icon': 'fa-plus',
                 'class': 'btn-primary'
             })
@@ -330,8 +330,13 @@ class HandoverReceiptUpdateView(LoginRequiredMixin, SmartPermissionRequiredMixin
             return redirect('real_estate:handover_update', pk=receipt.pk)
 
         receipt.notes = request.POST.get('notes', '').strip()
-        receipt.full_clean()
-        receipt.save()
+        try:
+            receipt.full_clean()
+            receipt.save()
+        except ValidationError as e:
+            error_msg = '; '.join(e.messages) if hasattr(e, 'messages') else str(e)
+            messages.error(request, error_msg)
+            return redirect('real_estate:handover_update', pk=receipt.pk)
 
         messages.success(request, _('تم تحديث محضر التسليم بنجاح.'))
         return redirect('real_estate:handover_detail', pk=receipt.pk)
@@ -515,7 +520,7 @@ class WarrantyTicketListView(LoginRequiredMixin, SmartPermissionRequiredMixin, V
         if request.user.has_perm('real_estate.add_warrantyticket') or request.user.is_superuser:
             header_buttons.append({
                 'url': reverse('real_estate:warranty_create'),
-                'label': _('بلاغ ضمان جديد'),
+                'text': _('بلاغ ضمان جديد'),
                 'icon': 'fa-plus',
                 'class': 'btn-primary'
             })
