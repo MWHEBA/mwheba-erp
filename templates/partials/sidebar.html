@@ -514,7 +514,7 @@
                 {% endif %}
 
                 <!-- 6. التقارير والتحليلات العقارية -->
-                {% if perms.real_estate.view_propertycontract or perms.real_estate.view_realestateproject or perms.real_estate.view_brokercommission or user.is_superuser %}
+                {% if perms.real_estate.view_propertycontract or perms.real_estate.view_realestateproject or perms.real_estate.view_brokercommission or perms.real_estate.view_executive_reports or user.is_superuser %}
                 <li class="sidebar-item">
                     <a href="#reReportsMenu"
                         class="sidebar-link collapsed {% if active_menu == 're_reports' %}active{% endif %}"
