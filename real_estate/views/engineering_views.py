@@ -23,6 +23,7 @@ from django.db.models import Q, Sum, Avg
 logger = logging.getLogger(__name__)
 
 from users.mixins import SmartPermissionRequiredMixin
+from real_estate.views.validation_helpers import parse_decimal_input
 from real_estate.views.validation_helpers import sanitize_filename_segment
 from real_estate.models import (
     ClientVariationOrder,
@@ -480,11 +481,12 @@ class SnagItemListView(LoginRequiredMixin, SmartPermissionRequiredMixin, View):
         if request.user.has_perm('real_estate.add_unitsnagitem') or request.user.is_superuser:
             header_buttons.append({
                 'url': '#',
-                'label': _('تسجيل ملاحظة فحص'),
+                'text': _('تسجيل ملاحظة فحص'),
                 'icon': 'fa-plus',
                 'class': 'btn-primary',
-                'data_bs_toggle': 'modal',
-                'data_bs_target': '#addSnagModal'
+                'toggle': 'modal',
+                'target_modal': '#addSnagModal',
+                'data_bs_target': '#addSnagModal',
             })
 
         units = PropertyUnit.objects.select_related('project').order_by('project__name', 'unit_code')
@@ -594,10 +596,9 @@ class SnagItemConvertBackchargeView(LoginRequiredMixin, SmartPermissionRequiredM
         from real_estate.services.contractor_service import ContractorProgressService
         snag = get_object_or_404(UnitSnagItem, pk=pk)
 
-        from decimal import InvalidOperation
         try:
-            amount = Decimal(str(request.POST.get('amount', '0.00') or '0.00'))
-        except (InvalidOperation, ValueError, TypeError):
+            amount = parse_decimal_input(request.POST.get('amount'), default='0.00', min_val=Decimal('0.00'))
+        except ValueError:
             messages.error(request, _('قيمة مبلغ الخصم المدخلة غير صالحة.'))
             return redirect('real_estate:snag_list')
         if amount <= Decimal('0.00'):

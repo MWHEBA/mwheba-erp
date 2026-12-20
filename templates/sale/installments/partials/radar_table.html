@@ -22,16 +22,26 @@
     </thead>
     <tbody>
       {% for item in items %}
-      <tr class="clickable-row {% if item.cash_status == 'HOLD_REWORK' %}table-warning{% elif item.due_date < today and item.remaining_balance > 0 %}table-danger-light{% endif %}" data-href="{% url 'sale:sale_detail' item.plan.sale.pk %}">
+      <tr class="clickable-row {% if item.cash_status == 'HOLD_REWORK' %}table-warning{% elif item.due_date < today and item.remaining_balance > 0 %}table-danger-light{% endif %}" data-href="{% if item.plan.sale %}{% url 'sale:sale_detail' item.plan.sale.pk %}{% elif item.plan.property_contract %}{% url 'real_estate:contract_detail' item.plan.property_contract.pk %}{% else %}#{% endif %}">
         <td class="text-center fw-bold">{{ item.installment_number }}</td>
         <td>
-          <div class="fw-bold text-dark">{{ item.plan.sale.customer.name }}</div>
-          <div class="small text-muted">
-            <span class="badge bg-light text-dark border"><i class="fas fa-file-invoice me-1"></i>{{ item.plan.sale.number }}</span>
-            {% if item.plan.sale.cost_center %}
-              <span class="badge bg-light text-secondary border me-1">{{ item.plan.sale.cost_center.name }}</span>
-            {% endif %}
-          </div>
+          {% if item.plan.sale %}
+            <div class="fw-bold text-dark">{{ item.plan.sale.customer.name }}</div>
+            <div class="small text-muted">
+              <span class="badge bg-light text-dark border"><i class="fas fa-file-invoice me-1"></i>{{ item.plan.sale.number }}</span>
+              {% if item.plan.sale.cost_center %}
+                <span class="badge bg-light text-secondary border me-1">{{ item.plan.sale.cost_center.name }}</span>
+              {% endif %}
+            </div>
+          {% elif item.plan.property_contract %}
+            <div class="fw-bold text-dark">{{ item.plan.property_contract.customer.name }}</div>
+            <div class="small text-muted">
+              <span class="badge bg-light text-dark border"><i class="fas fa-building me-1"></i>{{ item.plan.property_contract.contract_number }}</span>
+              <span class="badge bg-light text-secondary border me-1">{{ item.plan.property_contract.unit.unit_code }}</span>
+            </div>
+          {% else %}
+            <div class="fw-bold text-dark">{{ item.plan.customer.name|default:"-" }}</div>
+          {% endif %}
         </td>
         <td class="text-center">
           <div class="fw-bold">{{ item.due_date|date:"Y-m-d" }}</div>
@@ -92,16 +102,30 @@
         <td class="text-center col-actions" onclick="event.stopPropagation();">
           <div class="btn-group btn-group-sm">
             {% if item.remaining_balance > 0 and item.cash_status != 'COLLECTED' and item.cash_status != 'WAIVED' %}
-              <button type="button" class="btn btn-outline-success" title="{% trans 'تحصيل نقدي سريع' %}" onclick="openQuickCollectModal('{{ item.id }}', '{{ item.installment_number }}', '{{ item.remaining_balance|floatformat:2 }}', '{{ item.plan.sale.customer.name|escapejs }}');">
+              <button type="button" class="btn btn-outline-success" title="{% trans 'تحصيل نقدي سريع' %}"
+                data-item-id="{{ item.id }}"
+                data-item-num="{{ item.installment_number }}"
+                data-remaining="{{ item.remaining_balance|floatformat:2 }}"
+                data-customer-name="{% if item.plan.sale %}{{ item.plan.sale.customer.name }}{% elif item.plan.property_contract %}{{ item.plan.property_contract.customer.name }}{% else %}{{ item.plan.customer.name|default:'' }}{% endif %}"
+                onclick="openQuickCollectModal(this.dataset.itemId, this.dataset.itemNum, this.dataset.remaining, this.dataset.customerName);">
                 <i class="fas fa-hand-holding-usd"></i>
               </button>
             {% endif %}
-            <a href="{% url 'sale:promissory_note_print' item.plan.sale.pk %}" target="_blank" class="btn btn-outline-secondary" title="{% trans 'طباعة السند لأمر' %}">
-              <i class="fas fa-print"></i>
-            </a>
-            <a href="{% url 'sale:sale_detail' item.plan.sale.pk %}" class="btn btn-outline-primary" title="{% trans 'عرض الفاتورة والخطة' %}">
-              <i class="fas fa-eye"></i>
-            </a>
+            {% if item.plan.sale %}
+              <a href="{% url 'sale:promissory_note_print' item.plan.sale.pk %}" target="_blank" class="btn btn-outline-secondary" title="{% trans 'طباعة السند لأمر' %}">
+                <i class="fas fa-print"></i>
+              </a>
+              <a href="{% url 'sale:sale_detail' item.plan.sale.pk %}" class="btn btn-outline-primary" title="{% trans 'عرض الفاتورة والخطة' %}">
+                <i class="fas fa-eye"></i>
+              </a>
+            {% elif item.plan.property_contract %}
+              <a href="{% url 'real_estate:contract_statement_print' item.plan.property_contract.pk %}" target="_blank" class="btn btn-outline-secondary" title="{% trans 'طباعة كشف حساب العقد' %}">
+                <i class="fas fa-print"></i>
+              </a>
+              <a href="{% url 'real_estate:contract_detail' item.plan.property_contract.pk %}" class="btn btn-outline-primary" title="{% trans 'عرض العقد العقاري' %}">
+                <i class="fas fa-eye"></i>
+              </a>
+            {% endif %}
           </div>
         </td>
       </tr>

@@ -40,7 +40,7 @@
           {% if c.status == 'ACTIVE' %}
           <span class="badge bg-success-subtle text-success border border-success-subtle">{% trans "سارٍ ونشط" %}</span>
           {% elif c.status == 'COMPLETED' %}
-          <span class="badge bg-primary-subtle text-primary border border-primary-subtle">{% trans "مكتمل ومخالص" %}</span>
+          <span class="badge text-primary border" style="background-color: var(--bg-soft-primary); border-color: var(--border-focus) !important;">{% trans "مكتمل ومخالص" %}</span>
           {% elif c.status == 'TERMINATED' %}
           <span class="badge bg-danger-subtle text-danger border border-danger-subtle">{% trans "مفسوخ" %}</span>
           {% elif c.status == 'LEGAL_DISPUTE' %}

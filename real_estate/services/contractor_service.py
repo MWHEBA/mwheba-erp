@@ -471,16 +471,28 @@ class ContractorProgressService:
             )
 
         # صافي المستحق للمقاول
-        lines.append(
-            JournalEntryLineData(
-                account_code=payable_account.code,
-                debit=Decimal("0.00"),
-                credit=cert.net_amount,
-                currency=currency_str,
-                description=f"صافي استحقاق المقاول {cert.contractor.name} - مستخلص {cert.certificate_number}",
-                project=proj_code
+        if cert.net_amount > Decimal("0.00"):
+            lines.append(
+                JournalEntryLineData(
+                    account_code=payable_account.code,
+                    debit=Decimal("0.00"),
+                    credit=cert.net_amount,
+                    currency=currency_str,
+                    description=f"صافي استحقاق المقاول {cert.contractor.name} - مستخلص {cert.certificate_number}",
+                    project=proj_code
+                )
             )
-        )
+        elif cert.net_amount < Decimal("0.00"):
+            lines.append(
+                JournalEntryLineData(
+                    account_code=payable_account.code,
+                    debit=abs(cert.net_amount),
+                    credit=Decimal("0.00"),
+                    currency=currency_str,
+                    description=f"صافي استحقاق المقاول {cert.contractor.name} - مستخلص {cert.certificate_number}",
+                    project=proj_code
+                )
+            )
 
         idempotency_key = AccountingGateway.generate_idempotency_key(
             module='real_estate',
@@ -931,19 +943,32 @@ class ContractorProgressService:
             )
 
         # 4. خط صافي استحقاق المقاول القابل للصرف المطابق تماماً لصافي المستخلص المعتمد
-        lines.append(
-            JournalEntryLineData(
-                account_code=payable_account.code,
-                debit=Decimal("0.00"),
-                credit=cert.net_amount,
-                currency=currency_str,
-                description=payout_desc,
-                project=proj_code
+        if cert.net_amount > Decimal("0.00"):
+            lines.append(
+                JournalEntryLineData(
+                    account_code=payable_account.code,
+                    debit=Decimal("0.00"),
+                    credit=cert.net_amount,
+                    currency=currency_str,
+                    description=payout_desc,
+                    project=proj_code
+                )
             )
-        )
+        elif cert.net_amount < Decimal("0.00"):
+            # في حالة تجاوز الاستقطاعات لقيمة الأعمال المعتمدة يصبح صافي المستخلص مديناً على المقاول
+            lines.append(
+                JournalEntryLineData(
+                    account_code=payable_account.code,
+                    debit=abs(cert.net_amount),
+                    credit=Decimal("0.00"),
+                    currency=currency_str,
+                    description=payout_desc,
+                    project=proj_code
+                )
+            )
 
-        total_debits = sum(line.debit for line in lines)
-        total_credits = sum(line.credit for line in lines)
+        total_debits = sum((line.debit for line in lines), Decimal("0.00"))
+        total_credits = sum((line.credit for line in lines), Decimal("0.00"))
         rounding_diff = (total_debits - total_credits).quantize(Decimal("0.01"))
         if rounding_diff != Decimal("0.00"):
             if abs(rounding_diff) <= Decimal("0.05"):

@@ -10,11 +10,11 @@ from django.template.loader import render_to_string
 from django.core.paginator import Paginator
 from django.core.exceptions import ValidationError
 from django.contrib import messages
-from django.db import transaction
 from django.db.models import Q, Sum
 from django.utils import timezone
 
 from users.mixins import SmartPermissionRequiredMixin
+from real_estate.views.validation_helpers import parse_decimal_input
 from real_estate.models import (
     PropertyContract, PropertyUnit, RealEstateProject, ContractCoOwner, RealEstateBroker, UnitBooking
 )
@@ -365,11 +365,9 @@ class ContractCreateView(LoginRequiredMixin, SmartPermissionRequiredMixin, View)
         customer_id = request.POST.get('customer')
         unit_id = request.POST.get('unit')
         try:
-            contract_price = Decimal(str(request.POST.get('final_contract_price', '0.00') or '0.00'))
-            down_payment = Decimal(str(request.POST.get('down_payment', '0.00') or '0.00'))
-            if not contract_price.is_finite() or not down_payment.is_finite():
-                raise InvalidOperation("non-finite")
-        except (InvalidOperation, ValueError, TypeError):
+            contract_price = parse_decimal_input(request.POST.get('final_contract_price'), default='0.00', min_val=Decimal('0.00'))
+            down_payment = parse_decimal_input(request.POST.get('down_payment'), default='0.00', min_val=Decimal('0.00'))
+        except ValueError:
             messages.error(request, _('قيمة العقد أو المقدم غير صالحة.'))
             return redirect('real_estate:contract_create')
         
@@ -407,16 +405,20 @@ class ContractCreateView(LoginRequiredMixin, SmartPermissionRequiredMixin, View)
         contract_tax_structure = request.POST.get('contract_tax_structure') or PropertyContract.ContractTaxStructure.UNIFIED_SPA
         primary_owner_share_raw = request.POST.get('primary_owner_share')
         try:
-            primary_owner_share = Decimal(str(primary_owner_share_raw)) if primary_owner_share_raw else None
+            primary_owner_share = parse_decimal_input(
+                primary_owner_share_raw, min_val=Decimal('0.00'), max_val=Decimal('100.00')
+            ) if primary_owner_share_raw else None
             broker_commission_rate_raw = request.POST.get('broker_commission_rate')
-            broker_commission_rate = Decimal(str(broker_commission_rate_raw)) if broker_commission_rate_raw else None
-            parking_slot_price = Decimal(str(request.POST.get('parking_slot_price', '0.00') or '0.00'))
-            storage_locker_price = Decimal(str(request.POST.get('storage_locker_price', '0.00') or '0.00'))
-            finishing_meter_rate = Decimal(str(request.POST.get('finishing_meter_rate', '0.00') or '0.00'))
-            finishing_total_amount = Decimal(str(request.POST.get('finishing_total_amount', '0.00') or '0.00'))
-            utilities_deposit_amount = Decimal(str(request.POST.get('utilities_deposit_amount', '0.00') or '0.00'))
-            maintenance_deposit_amount = Decimal(str(request.POST.get('maintenance_deposit_amount', '0.00') or '0.00'))
-        except (InvalidOperation, ValueError, TypeError):
+            broker_commission_rate = parse_decimal_input(
+                broker_commission_rate_raw, min_val=Decimal('0.00'), max_val=Decimal('100.00')
+            ) if broker_commission_rate_raw else None
+            parking_slot_price = parse_decimal_input(request.POST.get('parking_slot_price'), default='0.00', min_val=Decimal('0.00'))
+            storage_locker_price = parse_decimal_input(request.POST.get('storage_locker_price'), default='0.00', min_val=Decimal('0.00'))
+            finishing_meter_rate = parse_decimal_input(request.POST.get('finishing_meter_rate'), default='0.00', min_val=Decimal('0.00'))
+            finishing_total_amount = parse_decimal_input(request.POST.get('finishing_total_amount'), default='0.00', min_val=Decimal('0.00'))
+            utilities_deposit_amount = parse_decimal_input(request.POST.get('utilities_deposit_amount'), default='0.00', min_val=Decimal('0.00'))
+            maintenance_deposit_amount = parse_decimal_input(request.POST.get('maintenance_deposit_amount'), default='0.00', min_val=Decimal('0.00'))
+        except ValueError:
             messages.error(request, _('بعض القيم الرقمية المدخلة (النسب أو الملحقات) غير صالحة.'))
             return redirect('real_estate:contract_create')
 
@@ -561,10 +563,15 @@ class ContractCreateView(LoginRequiredMixin, SmartPermissionRequiredMixin, View)
 
         try:
             co_share_sum = sum(
-                Decimal(str(item.get('share_percentage', '0'))).quantize(Decimal('0.01'))
+                parse_decimal_input(
+                    item.get('share_percentage', '0'),
+                    default='0',
+                    min_val=Decimal('0.00'),
+                    max_val=Decimal('100.00'),
+                ).quantize(Decimal('0.01'))
                 for item in co_owners_data
             )
-        except (InvalidOperation, ValueError, TypeError):
+        except ValueError:
             messages.error(request, _('نسب ملكية الشركاء غير صالحة.'))
             return redirect('real_estate:contract_create')
         if p_share + co_share_sum != Decimal('100.00'):

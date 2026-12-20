@@ -1,15 +1,16 @@
 <!DOCTYPE html>
 <html lang="ar" dir="rtl">
 <head>
-  {% load i18n humanize %}
+  {% load i18n humanize static %}
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>{% trans "بوابة التحقق الرقمي اللحظي" %} — {{ booking.booking_number }}</title>
-  <link rel="stylesheet" href="/static/css/bootstrap.rtl.min.css">
-  <link rel="stylesheet" href="/static/vendor/fontawesome/css/all.min.css">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap@5.2.3/dist/css/bootstrap.rtl.min.css">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+  <link rel="stylesheet" href="{% static 'css/variables.css' %}">
   <style>
     body {
-      background-color: var(--bs-tertiary-bg);
+      background-color: var(--bg-body);
       color: var(--bs-body-color);
       min-height: 100vh;
       display: flex;
@@ -23,7 +24,7 @@
       background-color: var(--bs-body-bg);
       border: 1px solid var(--bs-border-color);
       border-radius: 0.75rem;
-      box-shadow: var(--bs-box-shadow-sm);
+      box-shadow: var(--box-shadow-sm);
       overflow: hidden;
     }
     .verification-header {

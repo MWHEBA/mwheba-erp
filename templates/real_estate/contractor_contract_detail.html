@@ -57,6 +57,17 @@
 
         <div class="col-12 col-lg-4 border-start-lg ps-lg-4">
           <div class="d-flex flex-column gap-2">
+            {% if contract.status == 'DRAFT' or contract.status == 'UNDER_REVIEW' %}
+              {% if perms.real_estate.change_contractorcontract or user.is_superuser %}
+              <form method="post" action="{% url 'real_estate:contractor_contract_activate' contract.pk %}" class="d-grid">
+                {% csrf_token %}
+                <button type="submit" class="btn btn-success fw-bold" onclick="return confirm('{% trans "هل تريد اعتماد وتفعيل عقد المقاولة للعمل به؟" %}');">
+                  <i class="fas fa-check-circle me-1"></i>{% trans "اعتماد وتفعيل العقد" %}
+                </button>
+              </form>
+              {% endif %}
+            {% endif %}
+
             {% if contract.status == 'ACTIVE' and not contract.advance_payment_disbursed %}
             <button type="button" class="btn btn-outline-primary" data-bs-toggle="modal" data-bs-target="#disburseAdvanceModal">
               <i class="fas fa-hand-holding-usd me-1"></i>{% trans "صرف الدفعة المقدمة" %}

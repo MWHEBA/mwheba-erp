@@ -55,7 +55,7 @@
           {% elif project.status == 'COMPLETED' %}
           <span class="badge bg-success-subtle text-success border">{% trans "مكتمل" %}</span>
           {% elif project.status == 'HANDOVER' %}
-          <span class="badge bg-primary-subtle text-primary border">{% trans "تسليم" %}</span>
+          <span class="badge text-primary border" style="background-color: var(--bg-soft-primary); border-color: var(--border-focus) !important;">{% trans "تسليم" %}</span>
           {% else %}
           <span class="badge bg-secondary-subtle text-secondary border">{{ project.get_status_display }}</span>
           {% endif %}

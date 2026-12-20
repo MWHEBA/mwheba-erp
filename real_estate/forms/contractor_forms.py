@@ -108,7 +108,15 @@ class ContractorContractForm(forms.ModelForm):
         self.fields['car_insurance_policy_number'].required = False
         self.fields['car_insurance_expiry_date'].required = False
         self.fields['car_insurance_deduction_rate'].required = False
-        self.fields['car_insurance_deduction_rate'].initial = Decimal('0.300')
+        self.fields['site_utilities_deduction_rate'].required = False
+        self.fields['tax_regime'].required = False
+        self.fields['syndicate_stamp_rate'].required = False
+
+        if not self.instance.pk:
+            self.fields['car_insurance_deduction_rate'].initial = Decimal('0.300')
+            self.fields['site_utilities_deduction_rate'].initial = Decimal('0.50')
+            self.fields['tax_regime'].initial = ContractorContract.TaxRegime.TABLE_TAX_5
+            self.fields['syndicate_stamp_rate'].initial = Decimal('0.450')
 
         self.fields['is_assigned_to_bank'].required = False
         self.fields['assigned_bank_name'].required = False
@@ -142,6 +150,19 @@ class ContractorContractForm(forms.ModelForm):
         completion = cleaned_data.get('completion_date')
         if start and completion and completion < start:
             raise ValidationError(_("تاريخ نهو الأعمال التعاقدي لا يمكن أن يكون قبل تاريخ البدء."))
+
+        if cleaned_data.get('site_utilities_deduction_rate') is None:
+            cleaned_data['site_utilities_deduction_rate'] = Decimal('0.50')
+        if not cleaned_data.get('tax_regime'):
+            cleaned_data['tax_regime'] = ContractorContract.TaxRegime.TABLE_TAX_5
+        if cleaned_data.get('syndicate_stamp_rate') is None:
+            cleaned_data['syndicate_stamp_rate'] = Decimal('0.450')
+        if cleaned_data.get('car_insurance_deduction_rate') is None:
+            cleaned_data['car_insurance_deduction_rate'] = Decimal('0.300')
+        if cleaned_data.get('defect_liability_period_months') is None:
+            cleaned_data['defect_liability_period_months'] = 12
+        if cleaned_data.get('garnishment_amount') is None:
+            cleaned_data['garnishment_amount'] = Decimal('0.00')
 
         return cleaned_data
 
@@ -187,9 +208,13 @@ class ContractorContractItemForm(forms.ModelForm):
         self.fields['wbs_budget_code'].required = False
         self.fields['has_foreign_component'].required = False
         self.fields['foreign_component_percent'].required = False
+        if not self.instance.pk:
+            self.fields['foreign_component_percent'].initial = None
 
     def clean(self):
         cleaned_data = super().clean()
+        if cleaned_data.get('foreign_component_percent') is None:
+            cleaned_data['foreign_component_percent'] = Decimal('0.00')
         qty = cleaned_data.get('contracted_quantity')
         rate = cleaned_data.get('unit_rate')
         if qty is not None and rate is not None:

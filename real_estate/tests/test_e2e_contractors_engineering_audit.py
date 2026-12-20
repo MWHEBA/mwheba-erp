@@ -448,3 +448,39 @@ class TestPopulatedDbRoutesAndApis:
             data={'status': 'CONTACTED', 'action_notes': 'تم الاتصال'},
         )
         assert resp_alert.status_code == 200, resp_alert.content
+
+    def test_contractor_contract_form_ignores_status_and_activate_view(self, client, populated_ce_data):
+        from real_estate.forms.contractor_forms import ContractorContractForm
+
+        d = populated_ce_data
+        client.force_login(d['user'])
+        form = ContractorContractForm(data={
+            'contract_number': 'SUB-SEC-01',
+            'title': 'عقد أمان',
+            'project': d['project'].pk,
+            'contractor': d['supplier'].pk,
+            'contract_type': d['subcontract'].contract_type,
+            'status': ContractorContract.ContractStatus.ACTIVE,
+            'start_date': '2026-01-01',
+            'completion_date': '2026-12-31',
+            'currency': d['subcontract'].currency_id,
+            'initial_contract_value': '100000.00',
+            'advance_payment_rate': '10.00',
+            'advance_recovery_rate': '10.00',
+            'retention_rate': '5.00',
+            'retention_cap_amount': '5000.00',
+        })
+        assert 'status' not in form.fields
+        assert form.is_valid(), form.errors
+        contract = form.save(commit=False)
+        contract.created_by = d['user']
+        contract.save()
+        assert contract.status == ContractorContract.ContractStatus.DRAFT
+
+        resp = client.post(
+            reverse('real_estate:contractor_contract_activate', args=[contract.pk]),
+            follow=True,
+        )
+        assert resp.status_code == 200
+        contract.refresh_from_db()
+        assert contract.status == ContractorContract.ContractStatus.ACTIVE

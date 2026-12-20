@@ -399,7 +399,8 @@ document.addEventListener('DOMContentLoaded', function() {
     if (!form) return;
 
     form.addEventListener('submit', function(e) {
-      if (!form.action || form.action.indexOf('/api/') === -1) {
+      const actionUrl = form.getAttribute('action') || '';
+      if (!actionUrl || actionUrl.indexOf('/api/') === -1) {
         return; // Allow standard POST submission
       }
       e.preventDefault();
@@ -410,7 +411,7 @@ document.addEventListener('DOMContentLoaded', function() {
       const dataObj = {};
       formData.forEach((value, key) => { dataObj[key] = value; });
 
-      fetch(form.action, {
+      fetch(actionUrl, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',

@@ -304,7 +304,24 @@ def quick_collection_action(request, pk):
         else:
             cash_acc = AccountRoleRegistry.get_account(AccountRoleNames.CASH_ACCOUNT)
     except Exception:
-        cash_acc = ChartOfAccounts.objects.filter(is_active=True).first()
+        cash_acc = None
+
+    if not cash_acc or not cash_acc.is_leaf:
+        if payment_method == "bank":
+            cash_acc = (
+                ChartOfAccounts.objects.filter(is_active=True, is_leaf=True, is_bank_reconcilable=True).first()
+                or ChartOfAccounts.objects.filter(is_active=True, is_leaf=True, code__startswith="1116").first()
+            )
+        else:
+            cash_acc = (
+                ChartOfAccounts.objects.filter(is_active=True, is_leaf=True, is_cash_account=True).first()
+                or ChartOfAccounts.objects.filter(is_active=True, is_leaf=True, code__startswith="1111").first()
+            )
+        if not cash_acc:
+            return JsonResponse(
+                {"status": "error", "message": _("لم يتم العثور على حساب خزينة أو بنك فرعي نشط في دليل الحسابات لإتمام التحصيل.")},
+                status=400,
+            )
 
     with transaction.atomic():
         locked_it = InstallmentItem.objects.select_for_update().get(pk=item.pk)

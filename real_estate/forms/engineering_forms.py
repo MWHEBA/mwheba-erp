@@ -31,6 +31,11 @@ class SiteDailyLogForm(forms.ModelForm):
             'notes': forms.Textarea(attrs={'class': 'form-control', 'rows': 3, 'placeholder': _('سجل ملاحظات الموقع أو توقفات الصب والأعمال...')}),
         }
 
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        if 'project' in self.fields:
+            self.fields['project'].required = False
+
 
 class ProjectActivityForm(forms.ModelForm):
     """نموذج إنشاء وتعديل أنشطة مقايسة المشروع WBS مع جسر الربط الميداني للوحدات"""

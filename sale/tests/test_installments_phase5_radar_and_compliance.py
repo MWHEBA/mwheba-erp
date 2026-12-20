@@ -80,7 +80,7 @@ def base_financial_setup(db):
 
     cash_acc, _ = ChartOfAccounts.objects.get_or_create(
         code="11010",
-        defaults={"name": "الخزينة الرئيسية", "account_type": asset_type, "is_active": True}
+        defaults={"name": "الخزينة الرئيسية", "account_type": asset_type, "is_active": True, "is_cash_account": True}
     )
     unearned_acc, _ = ChartOfAccounts.objects.get_or_create(
         code="21400",

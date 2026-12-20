@@ -74,9 +74,21 @@
             <h6 class="mb-0 fw-bold text-dark">
               <i class="fas fa-file-contract text-primary me-2"></i>{% trans "بيانات عقد واتفاقية الشراكة" %}
             </h6>
-            <span class="badge {% if partnership.status == 'ACTIVE' %}bg-success{% elif partnership.status == 'COMPLETED' %}bg-primary{% else %}bg-secondary{% endif %} px-3 py-2">
-              {{ partnership.get_status_display }}
-            </span>
+            <div class="d-flex align-items-center gap-2">
+              <span class="badge {% if partnership.status == 'ACTIVE' %}bg-success{% elif partnership.status == 'COMPLETED' %}bg-primary{% else %}bg-secondary{% endif %} px-3 py-2">
+                {{ partnership.get_status_display }}
+              </span>
+              {% if partnership.status == 'DRAFT' %}
+                {% if perms.real_estate.change_landownerpartnership or user.is_superuser %}
+                <form method="post" action="{% url 'real_estate:partnership_activate' partnership.pk %}" class="d-inline">
+                  {% csrf_token %}
+                  <button type="submit" class="btn btn-sm btn-success fw-bold" onclick="return confirm('{% trans "هل تريد اعتماد وتفعيل اتفاقية الشراكة الآن؟" %}');">
+                    <i class="fas fa-check-circle me-1"></i>{% trans "اعتماد وتفعيل الشراكة" %}
+                  </button>
+                </form>
+                {% endif %}
+              {% endif %}
+            </div>
           </div>
           <div class="card-body p-4">
             <div class="row g-3">

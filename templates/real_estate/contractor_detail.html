@@ -681,7 +681,7 @@
         <a href="{% url 'real_estate:contractor_update' cert.pk %}" class="btn btn-primary px-3">
           <i class="fas fa-edit me-1"></i>{% trans "تعديل المستخلص" %}
         </a>
-        {% elif cert.status == 'APPROVED' and not cert.journal_entry %}
+        {% elif not cert.journal_entry and cert.status == 'APPROVED' or not cert.journal_entry and cert.status == 'PENDING_APPROVAL' and cert.approval_request and cert.approval_request.status == 'APPROVED' %}
         <form method="post" action="{% url 'real_estate:contractor_post_gl' cert.pk %}" class="d-inline">
           {% csrf_token %}
           <button type="submit" class="btn btn-success px-4 fw-bold" onclick="return confirm('{% trans "هل تريد ترحيل قيد استحقاق المستخلص بالدفاتر العامة الآن؟" %}');">

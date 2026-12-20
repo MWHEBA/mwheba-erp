@@ -19,6 +19,7 @@ from django.contrib.auth.mixins import LoginRequiredMixin
 from django.core.exceptions import PermissionDenied
 
 from users.mixins import SmartPermissionRequiredMixin
+from real_estate.views.validation_helpers import parse_decimal_input
 from financial.models.chart_of_accounts import ChartOfAccounts
 from financial.models.currency import Currency
 from real_estate.models import (
@@ -172,6 +173,8 @@ class ApiUnitDetailView(LoginRequiredMixin, SmartPermissionRequiredMixin, View):
                 'status': b.get_status_display(),
             }
 
+        default_curr = Currency.objects.filter(is_functional=True, is_active=True).first()
+        currency_label = (default_curr.symbol or default_curr.code) if default_curr else ''
         data = {
             'id': unit.id,
             'unit_code': unit.unit_code,
@@ -189,7 +192,7 @@ class ApiUnitDetailView(LoginRequiredMixin, SmartPermissionRequiredMixin, View):
             'loading_ratio': str(unit.loading_ratio),
             'meter_price': str(unit.meter_price),
             'total_price': str(unit.total_price),
-            'currency': '',
+            'currency': currency_label,
             'current_booking': booking_data,
         }
         return JsonResponse({'success': True, 'unit': data})
@@ -209,9 +212,13 @@ class ApiBookUnitView(LoginRequiredMixin, SmartPermissionRequiredMixin, View):
 
         customer_id = body.get('customer_id') or body.get('customer')
         try:
-            holding_deposit = Decimal(str(body.get('holding_deposit', '0.00') or '0.00'))
-        except (InvalidOperation, ValueError, TypeError):
-            return JsonResponse({'success': False, 'message': _('قيمة جدية الحجز غير صالحة.')}, status=400)
+            holding_deposit = parse_decimal_input(
+                body.get('holding_deposit'),
+                default='0.00',
+                min_val=Decimal('0.00'),
+            )
+        except ValueError:
+            return JsonResponse({'success': False, 'message': _('قيمة جدية الحجز غير صالحة أو سالبة.')}, status=400)
         expiry_date_str = body.get('expiry_date')
         expiry_days = body.get('expiry_days')
         notes = body.get('notes', '')

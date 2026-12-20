@@ -71,6 +71,7 @@ urlpatterns = [
     path('contractors/contracts/create/', contractor_contract_views.ContractorContractCreateView.as_view(), name='contractor_contract_create'),
     path('contractors/contracts/<int:pk>/', contractor_contract_views.ContractorContractDetailView.as_view(), name='contractor_contract_detail'),
     path('contractors/contracts/<int:pk>/edit/', contractor_contract_views.ContractorContractUpdateView.as_view(), name='contractor_contract_update'),
+    path('contractors/contracts/<int:pk>/activate/', contractor_contract_views.ContractorContractActivateView.as_view(), name='contractor_contract_activate'),
     path('contractors/contracts/<int:pk>/advance/disburse/', contractor_contract_views.ContractorContractDisburseAdvanceView.as_view(), name='contractor_contract_disburse_advance'),
     path('contractors/contracts/<int:pk>/variations/create/', contractor_contract_views.ContractorContractVariationOrderCreateView.as_view(), name='contractor_contract_variation_create'),
     path('contractors/contracts/<int:pk>/terminate/', contractor_contract_views.ContractorContractTerminateView.as_view(), name='contractor_contract_terminate'),
@@ -137,6 +138,7 @@ urlpatterns = [
     path('partnerships/create/', operations_views.LandownerPartnershipCreateView.as_view(), name='partnership_create'),
     path('partnerships/<int:pk>/', operations_views.LandownerPartnershipDetailView.as_view(), name='partnership_detail'),
     path('partnerships/<int:pk>/allocate-unit/', operations_views.LandownerUnitAllocateView.as_view(), name='partnership_allocate_unit'),
+    path('partnerships/<int:pk>/activate/', operations_views.LandownerPartnershipActivateView.as_view(), name='partnership_activate'),
 
     path('swaps/', operations_views.UnitSwapListView.as_view(), name='swap_list'),
     path('swaps/create/', operations_views.UnitSwapCreateView.as_view(), name='swap_create'),

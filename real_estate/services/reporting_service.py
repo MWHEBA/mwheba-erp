@@ -253,7 +253,7 @@ class RealEstateReportingService:
                 ContractorProgressCertificate.CertificateStatus.PENDING_APPROVAL,
                 ContractorProgressCertificate.CertificateStatus.PAID,
             ]
-        ).select_related('project', 'contractor').order_by('period_end')
+        ).order_by('period_end')
 
         if project_id:
             installments_qs = installments_qs.filter(plan__property_contract__project_id=project_id)
@@ -334,9 +334,9 @@ class RealEstateReportingService:
                 'is_overdue': rem_amt > Decimal('0.00') and item.due_date < today,
             })
 
-        for cert in certificates_qs:
-            month_key = cert.period_end.strftime('%Y-%m')
-            net_amt = Decimal(str(cert.net_amount))
+        for cert in certificates_qs.values('period_end', 'net_amount'):
+            month_key = cert['period_end'].strftime('%Y-%m')
+            net_amt = Decimal(str(cert['net_amount']))
             monthly_buckets[month_key]['contractor_outflow'] += net_amt
             total_contractor_outflows += net_amt
 

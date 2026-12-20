@@ -580,3 +580,60 @@ def test_unit_swap_detail_and_execute_atomic_flow(client, operations_setup):
     swap.refresh_from_db()
     assert swap.status == UnitSwapRecord.SwapStatus.EXECUTED
     assert swap.executed_at is not None
+
+
+@pytest.mark.django_db
+def test_landowner_partnership_activate_view(client, operations_setup):
+    client.force_login(operations_setup["user"])
+    partnership = LandownerPartnership.objects.create(
+        project=operations_setup["project"],
+        partner_name="شريك للاعتماد",
+        partnership_type=LandownerPartnership.PartnershipType.UNIT_ALLOCATION,
+        revenue_share_percentage=Decimal("25.00"),
+        agreed_land_valuation=Decimal("5000000.00"),
+        status=LandownerPartnership.PartnershipStatus.DRAFT,
+        created_by=operations_setup["user"],
+    )
+    url = reverse("real_estate:partnership_activate", kwargs={"pk": partnership.pk})
+    resp = client.post(url, follow=True)
+    assert resp.status_code == 200
+    partnership.refresh_from_db()
+    assert partnership.status == LandownerPartnership.PartnershipStatus.ACTIVE
+
+
+@pytest.mark.django_db
+def test_facility_service_rejects_missing_escrow_accounts(db):
+    from django.core.exceptions import ValidationError
+    from financial.models.chart_of_accounts import AccountType, ChartOfAccounts
+    from real_estate.services.facility_service import BuildingFacilityService
+
+    asset_type, _ = AccountType.objects.get_or_create(code="TST_AST", defaults={"name": "Asset", "category": "asset"})
+    liab_type, _ = AccountType.objects.get_or_create(code="TST_LIB", defaults={"name": "Liability", "category": "liability"})
+    # وجود الحسابات التشغيلية (11160001 / 21510 / 21102) لا يجب أن يُستخدم كبديل لحسابات الصيانة المقيدة
+    ChartOfAccounts.objects.get_or_create(code="11160001", defaults={"name": "Main Bank", "account_type": asset_type, "is_active": True, "is_leaf": True})
+    ChartOfAccounts.objects.get_or_create(code="21510", defaults={"name": "Customer Advances", "account_type": liab_type, "is_active": True, "is_leaf": True})
+    ChartOfAccounts.objects.get_or_create(code="21102", defaults={"name": "Contract Liability", "account_type": liab_type, "is_active": True, "is_leaf": True})
+
+    with pytest.raises(ValidationError):
+        BuildingFacilityService.get_or_resolve_account("real_estate_restricted_cash", fallback_code="11170")
+
+    with pytest.raises(ValidationError):
+        BuildingFacilityService.get_or_resolve_account("real_estate_maintenance_escrow_liability", fallback_code="21520")
+
+
+@pytest.mark.django_db
+def test_quick_collection_action_returns_400_without_cash_leaf(client, operations_setup):
+    from financial.models.chart_of_accounts import AccountType, ChartOfAccounts
+
+    client.force_login(operations_setup["user"])
+    rev_type, _ = AccountType.objects.get_or_create(code="TST_REV", defaults={"name": "Revenue", "category": "revenue"})
+    # حساب إيراد فرعي فقط — لا يوجد أي حساب خزينة أو بنك فرعي
+    ChartOfAccounts.objects.get_or_create(code="41001", defaults={"name": "Sales Revenue", "account_type": rev_type, "is_active": True, "is_leaf": True})
+
+    item = operations_setup["plan"].items.first()
+    assert item is not None
+
+    url = reverse("sale:quick_collect_action", kwargs={"pk": item.pk})
+    resp = client.post(url, data={"amount": "1000.00", "payment_method": "cash"})
+    assert resp.status_code == 400
+    assert resp.json()["status"] == "error"

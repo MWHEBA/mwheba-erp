@@ -41,13 +41,25 @@ class BuildingFacilityService:
     def get_or_resolve_account(cls, role_name: str, fallback_code: str) -> ChartOfAccounts:
         """
         استرجاع حساب من الدليل المحاسبي بالدور المالي أو بالكود الاحتياطي
+        مع التأكد من أن الحساب نشط وفرعي (Leaf) دون التحويل الصامت لحسابات تشغيلية أخرى
         """
-        acc = AccountRoleRegistry.get_account(role_name)
-        if not acc:
-            acc = ChartOfAccounts.objects.filter(code=fallback_code, is_active=True).first()
-        if not acc or not acc.is_active:
+        try:
+            acc = AccountRoleRegistry.get_account(role_name)
+        except Exception:
+            acc = None
+
+        if acc and acc.is_active and not getattr(acc, 'is_leaf', True):
+            acc = acc.children.filter(is_active=True, is_leaf=True).first()
+
+        if not acc or not acc.is_active or not getattr(acc, 'is_leaf', True):
+            fallback_acc = ChartOfAccounts.objects.filter(code=fallback_code, is_active=True).first()
+            if fallback_acc and not getattr(fallback_acc, 'is_leaf', True):
+                fallback_acc = fallback_acc.children.filter(is_active=True, is_leaf=True).first()
+            acc = fallback_acc
+
+        if not acc or not acc.is_active or not getattr(acc, 'is_leaf', True):
             raise ValidationError(
-                _("الحساب المحاسبي المطلوب للدور '%(role)s' أو الكود '%(code)s' غير معرف أو غير نشط في دليل الحسابات.") % {
+                _("الحساب المحاسبي المطلوب للدور '%(role)s' أو الكود '%(code)s' غير معرف كحساب فرعي نشط في دليل الحسابات.") % {
                     'role': role_name,
                     'code': fallback_code
                 }
@@ -69,11 +81,11 @@ class BuildingFacilityService:
         if not subledger:
             cash_acc = restricted_cash_account or cls.get_or_resolve_account(
                 AccountRoleNames.REAL_ESTATE_RESTRICTED_CASH.value,
-                fallback_code="11170"
+                fallback_code="11170",
             )
             escrow_acc = maintenance_escrow_account or cls.get_or_resolve_account(
                 AccountRoleNames.REAL_ESTATE_MAINTENANCE_ESCROW_LIABILITY.value,
-                fallback_code="21520"
+                fallback_code="21520",
             )
 
             creator = user or project.created_by

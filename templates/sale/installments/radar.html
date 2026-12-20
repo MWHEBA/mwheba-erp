@@ -242,7 +242,7 @@
       submitBtn.prop('disabled', true).html('<i class="fas fa-spinner fa-spin me-1"></i>جاري التسجيل...');
 
       $.ajax({
-        url: '/sale/installments/' + itemId + '/quick-collect/',
+        url: "{% url 'sale:quick_collect_action' 0 %}".replace('/0/', '/' + itemId + '/'),
         method: 'POST',
         data: $(this).serialize(),
         headers: { 'X-Requested-With': 'XMLHttpRequest' },

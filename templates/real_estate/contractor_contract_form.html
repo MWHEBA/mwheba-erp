@@ -61,21 +61,17 @@
             <label class="form-label fw-bold small">{% trans "العملة" %}</label>
             {{ form.currency }}
           </div>
-          <div class="col-12 col-md-3">
+          <div class="col-12 col-md-4">
             <label class="form-label fw-bold small">{% trans "القيمة التعاقدية المبدئية" %}</label>
             {{ form.initial_contract_value }}
           </div>
-          <div class="col-12 col-md-3">
+          <div class="col-12 col-md-4">
             <label class="form-label fw-bold small">{% trans "تاريخ البدء" %}</label>
             {{ form.start_date }}
           </div>
-          <div class="col-12 col-md-3">
+          <div class="col-12 col-md-4">
             <label class="form-label fw-bold small">{% trans "تاريخ الإنجاز المستهدف" %}</label>
             {{ form.completion_date }}
-          </div>
-          <div class="col-12 col-md-3">
-            <label class="form-label fw-bold small">{% trans "الحالة التعاقدية" %}</label>
-            {{ form.status }}
           </div>
         </div>
       </div>
@@ -117,6 +113,18 @@
           <div class="col-12 col-md-4">
             <label class="form-label fw-bold small">{% trans "نسبة استقطاع التأمين الهندسي (%)" %}</label>
             {{ form.car_insurance_deduction_rate }}
+          </div>
+          <div class="col-12 col-md-4">
+            <label class="form-label fw-bold small">{% trans "النظام الضريبي المصري للعقد" %}</label>
+            {{ form.tax_regime }}
+          </div>
+          <div class="col-12 col-md-4">
+            <label class="form-label fw-bold small">{% trans "نسبة استقطاع مياه وإنارة الموقع (%)" %}</label>
+            {{ form.site_utilities_deduction_rate }}
+          </div>
+          <div class="col-12 col-md-4">
+            <label class="form-label fw-bold small">{% trans "نسبة دمغة نقابة المهندسين والتطبيقيين (%)" %}</label>
+            {{ form.syndicate_stamp_rate }}
           </div>
         </div>
       </div>

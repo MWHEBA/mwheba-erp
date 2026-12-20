@@ -289,7 +289,7 @@ function submitAlertStatus(e) {
   const notes = document.getElementById('modal_action_notes').value;
   const csrfToken = document.querySelector('[name=csrfmiddlewaretoken]').value;
 
-  const url = `/real_estate/api/milestones/alerts/${alertId}/update-status/`;
+  const url = "{% url 'real_estate:api_milestone_alert_update_status' alert_id=0 %}".replace('/0/', `/${alertId}/`);
 
   const formData = new FormData();
   formData.append('status', newStatus);
@@ -313,7 +313,7 @@ function submitAlertStatus(e) {
       if (modalInstance) modalInstance.hide();
       setTimeout(() => {
         window.location.reload();
-      }, 1000);
+      }, 3100);
     } else {
       alert(data.message || '{% trans "حدث خطأ أثناء تحديث الحالة." %}');
     }

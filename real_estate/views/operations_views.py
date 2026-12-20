@@ -13,6 +13,7 @@ from django.utils.translation import gettext_lazy as _
 from django.core.paginator import Paginator
 from django.contrib import messages
 from django.core.exceptions import ValidationError
+from django.db import transaction
 from django.db.models import Q, Sum
 from django.utils import timezone
 
@@ -623,28 +624,55 @@ class LandownerUnitAllocateView(LoginRequiredMixin, SmartPermissionRequiredMixin
     permission_required = 'real_estate.change_landownerpartnership'
 
     def post(self, request, pk):
-        partnership = get_object_or_404(LandownerPartnership, pk=pk)
         unit_id = request.POST.get('unit')
-        unit = get_object_or_404(PropertyUnit, pk=unit_id, project=partnership.project)
-
-        if unit.status != PropertyUnit.UnitStatus.AVAILABLE:
-            messages.error(request, _('لا يمكن تخصيص وحدة غير متاحة.'))
-            return redirect('real_estate:partnership_detail', pk=partnership.pk)
-
         notes = request.POST.get('notes', '').strip()
 
-        LandownerUnitAllocation.objects.create(
-            partnership=partnership,
-            unit=unit,
-            allocated_by=request.user,
-            notes=notes
-        )
+        with transaction.atomic():
+            partnership = get_object_or_404(LandownerPartnership.objects.select_for_update(), pk=pk)
+            if partnership.status not in [
+                LandownerPartnership.PartnershipStatus.DRAFT,
+                LandownerPartnership.PartnershipStatus.ACTIVE,
+            ]:
+                messages.error(request, _('لا يمكن تخصيص وحدات لاتفاقية شراكة غير نشطة أو غير مسودة.'))
+                return redirect('real_estate:partnership_detail', pk=partnership.pk)
 
-        unit.status = PropertyUnit.UnitStatus.LANDOWNER_ALLOCATED
-        unit.status_version += 1
-        unit.save(update_fields=['status', 'status_version'])
+            unit = get_object_or_404(PropertyUnit.objects.select_for_update(), pk=unit_id, project=partnership.project)
+            if unit.status != PropertyUnit.UnitStatus.AVAILABLE:
+                messages.error(request, _('لا يمكن تخصيص وحدة غير متاحة.'))
+                return redirect('real_estate:partnership_detail', pk=partnership.pk)
+
+            LandownerUnitAllocation.objects.create(
+                partnership=partnership,
+                unit=unit,
+                allocated_by=request.user,
+                notes=notes
+            )
+
+            unit.status = PropertyUnit.UnitStatus.LANDOWNER_ALLOCATED
+            unit.status_version += 1
+            unit.save(update_fields=['status', 'status_version'])
 
         messages.success(request, _(f'تم تخصيص الوحدة {unit.unit_code} عيناً لمالك الأرض {partnership.partner_name} بنجاح.'))
+        return redirect('real_estate:partnership_detail', pk=partnership.pk)
+
+
+class LandownerPartnershipActivateView(LoginRequiredMixin, SmartPermissionRequiredMixin, View):
+    """
+    اعتماد وتفعيل اتفاقية شراكة مالك الأرض (DRAFT -> ACTIVE)
+    """
+    permission_required = 'real_estate.change_landownerpartnership'
+
+    def post(self, request, pk):
+        with transaction.atomic():
+            partnership = get_object_or_404(LandownerPartnership.objects.select_for_update(), pk=pk)
+            if partnership.status != LandownerPartnership.PartnershipStatus.DRAFT:
+                messages.error(request, _('لا يمكن تفعيل اتفاقية الشراكة لأن حالتها الحالية ليست مسودة.'))
+                return redirect('real_estate:partnership_detail', pk=partnership.pk)
+
+            partnership.status = LandownerPartnership.PartnershipStatus.ACTIVE
+            partnership.save(update_fields=['status'])
+
+        messages.success(request, _('تم اعتماد وتفعيل اتفاقية الشراكة %(num)s بنجاح.') % {'num': partnership.partnership_number})
         return redirect('real_estate:partnership_detail', pk=partnership.pk)
 
 

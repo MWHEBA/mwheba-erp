@@ -501,6 +501,33 @@ class ContractorContractTerminateView(LoginRequiredMixin, SmartPermissionRequire
         return redirect('real_estate:contractor_contract_detail', pk=contract.pk)
 
 
+class ContractorContractActivateView(LoginRequiredMixin, SmartPermissionRequiredMixin, View):
+    """
+    اعتماد وتفعيل عقد مقاول الباطن للعمل به (DRAFT / UNDER_REVIEW -> ACTIVE)
+    """
+    permission_required = 'real_estate.change_contractorcontract'
+
+    def post(self, request, pk):
+        with transaction.atomic():
+            contract = get_object_or_404(ContractorContract.objects.select_for_update(), pk=pk)
+            if contract.status not in [
+                ContractorContract.ContractStatus.DRAFT,
+                ContractorContract.ContractStatus.UNDER_REVIEW,
+            ]:
+                messages.error(request, _('لا يمكن تفعيل هذا العقد لأن حالته الحالية لا تسمح بذلك.'))
+                return redirect('real_estate:contractor_contract_detail', pk=contract.pk)
+
+            if (contract.initial_contract_value or Decimal('0.00')) <= Decimal('0.00') and not contract.items.exists():
+                messages.error(request, _('لا يمكن تفعيل عقد مقاولة بقيمة صفرية وبدون بنود مقايسة.'))
+                return redirect('real_estate:contractor_contract_detail', pk=contract.pk)
+
+            contract.status = ContractorContract.ContractStatus.ACTIVE
+            contract.save(update_fields=['status', 'updated_at'])
+
+        messages.success(request, _('تم اعتماد وتفعيل عقد المقاولة %(num)s بنجاح.') % {'num': contract.contract_number})
+        return redirect('real_estate:contractor_contract_detail', pk=contract.pk)
+
+
 class ApiContractorContractItemsView(LoginRequiredMixin, SmartPermissionRequiredMixin, View):
     """
     واجهة برمجية JSON لجلب بنود المقايسة المسعرة للعقد مع الكميات السابقة لتغذية شاشة إنشاء المستخلص
