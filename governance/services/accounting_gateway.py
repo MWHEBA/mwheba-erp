@@ -2725,23 +2725,51 @@ def create_tax_reversal_posting(command=None, user=None, reason="", **kwargs) ->
 def create_credit_note_posting(command) -> JournalEntry:
     from financial.services.legacy_adapter import LegacyAccountingAdapter
     from financial.services.role_registry import AccountRoleRegistry
+    from financial.services.accounting_integration_service import AccountingIntegrationService
 
     doc_num = getattr(command, "document_number", getattr(command, "credit_note_number", "N/A"))
     subtotal_amt = Decimal(str(getattr(command, "subtotal_amount", getattr(command, "amount", Decimal("0.00"))))).quantize(Decimal("0.01"))
     tax_amt = Decimal(str(getattr(command, "tax_amount", Decimal("0.00")))).quantize(Decimal("0.01"))
     total_amt = Decimal(str(getattr(command, "total_amount", subtotal_amt + tax_amt))).quantize(Decimal("0.01"))
 
+    curr_code, rate, is_foreign = AccountingIntegrationService._get_document_currency_context(command)
+    to_func = AccountingIntegrationService._to_functional
+    fx_kw = AccountingIntegrationService._fx_line_kwargs
+
+    # تثبيت إجمالي العميل بالعملة الوظيفية لمطابقة الأستاذ المساعد بالقرش
+    total_func = to_func(total_amt, rate)
+    tax_func = to_func(tax_amt, rate) if tax_amt > Decimal("0.00") else Decimal("0.00")
+    subtotal_func = max(Decimal("0.00"), total_func - tax_func) if subtotal_amt > Decimal("0.00") else Decimal("0.00")
+
     sales_ret_acc = getattr(command, "revenue_account", None) or AccountRoleRegistry.get_account_by_role("SALES_RETURNS_ACCOUNT")
     tax_acc = getattr(command, "vat_account", None) or AccountRoleRegistry.get_account_by_role("OUTPUT_TAX_ACCOUNT")
     ar_acc = getattr(command, "customer_account", None) or AccountRoleRegistry.get_account_by_role("AR_CONTROL_ACCOUNT")
 
     lines = []
-    if subtotal_amt > 0:
-        lines.append({"account": sales_ret_acc, "debit": subtotal_amt, "credit": 0, "description": f"مرتجع/إشعار دائن #{doc_num}"})
-    if tax_amt > 0:
-        lines.append({"account": tax_acc, "debit": tax_amt, "credit": 0, "description": f"عكس ضريبة مخرجات إشعار دائن #{doc_num}"})
-    if total_amt > 0:
-        lines.append({"account": ar_acc, "debit": 0, "credit": total_amt, "description": f"تخفيض حساب العميل إشعار دائن #{doc_num}"})
+    if subtotal_func > 0:
+        lines.append({
+            "account": sales_ret_acc,
+            "debit": subtotal_func,
+            "credit": 0,
+            "description": f"مرتجع/إشعار دائن #{doc_num}",
+            **fx_kw(curr_code, rate, is_foreign, foreign_debit=subtotal_amt),
+        })
+    if tax_func > 0:
+        lines.append({
+            "account": tax_acc,
+            "debit": tax_func,
+            "credit": 0,
+            "description": f"عكس ضريبة مخرجات إشعار دائن #{doc_num}",
+            **fx_kw(curr_code, rate, is_foreign, foreign_debit=tax_amt),
+        })
+    if total_func > 0:
+        lines.append({
+            "account": ar_acc,
+            "debit": 0,
+            "credit": total_func,
+            "description": f"تخفيض حساب العميل إشعار دائن #{doc_num}",
+            **fx_kw(curr_code, rate, is_foreign, foreign_credit=total_amt),
+        })
 
     return LegacyAccountingAdapter.post_journal_entry(
         description=f"قيد ترحيل إشعار دائن #{doc_num}",

@@ -153,6 +153,8 @@ class SystemResetService:
                 safe_delete('purchase', 'SupplierBill')
                 safe_delete('purchase', 'GRNAuditLog')
                 safe_delete('purchase', 'GRNPostingLog')
+                safe_delete('purchase', 'GoodsReceivedNoteItem')
+                safe_delete('purchase', 'GoodsReceivedNote')
                 safe_delete('purchase', 'GoodsReceiptItem')
                 safe_delete('purchase', 'GoodsReceipt')
                 safe_delete('purchase', 'SupplierAdvancePayment')
@@ -300,6 +302,7 @@ class SystemResetService:
                 safe_delete('hr', 'LeaveEncashmentLog')
                 safe_delete('hr', 'EndOfServiceBenefit')
                 safe_delete('hr', 'InsurancePayment')
+                safe_delete('hr', 'AttendanceAuditLog')
                 safe_delete('hr', 'Attendance')
                 safe_delete('hr', 'AttendanceSummary')
                 safe_delete('hr', 'LeaveSummary')
@@ -364,7 +367,11 @@ class SystemResetService:
                     try:
                         stock_model = apps.get_model('product', 'Stock')
                         if stock_model:
-                            stock_model._base_manager.all().update(quantity=0, reserved_quantity=0)
+                            stock_model._base_manager.all().update(
+                                quantity=0,
+                                reserved_quantity=0,
+                                average_cost=Decimal('0.0000')
+                            )
                     except Exception as e:
                         logger.warning(f"Reset Stock quantity: {e}")
 

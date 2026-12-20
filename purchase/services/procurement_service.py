@@ -245,6 +245,11 @@ class ProcurementService:
             )
 
             total_grn_cost = Decimal("0.00")
+            total_grn_foreign = Decimal("0.00")
+            grn_mv_ids = []
+            from financial.services.accounting_integration_service import AccountingIntegrationService
+            po_curr, po_rate, po_is_foreign = AccountingIntegrationService._get_document_currency_context(po)
+            fx_kw = AccountingIntegrationService._fx_line_kwargs
 
             for item in items_data:
                 po_item = PurchaseOrderItem.objects.select_for_update().get(pk=item["po_item_id"])
@@ -253,7 +258,9 @@ class ProcurementService:
                 if received_qty <= Decimal("0.0000"):
                     continue
 
-                line_cost = (received_qty * po_item.unit_price).quantize(Decimal("0.01"))
+                line_cost_foreign = (received_qty * po_item.unit_price).quantize(Decimal("0.01"))
+                line_cost = (line_cost_foreign * po_rate).quantize(Decimal("0.01"))
+                unit_cost_func = (Decimal(str(po_item.unit_price)) * po_rate).quantize(Decimal("0.0001"))
 
                 grn_item = GoodsReceivedNoteItem.objects.create(
                     grn=grn,
@@ -261,14 +268,14 @@ class ProcurementService:
                     product=po_item.product,
                     received_qty=received_qty,
                     unit_price=po_item.unit_price,
-                    total_cost=line_cost
+                    total_cost=line_cost_foreign
                 )
 
                 # تحديث كميات أمر الشراء
                 po_item.received_qty += received_qty
                 po_item.save(update_fields=["received_qty"])
 
-                # 1. إمرر حركة المخزون للخدمة الموحدة MovementService
+                # 1. إمرر حركة المخزون للخدمة الموحدة MovementService (قيد المخزون/GRNI يُنشأ بالأسفل)
                 movement_service = MovementService()
                 stk_movement = movement_service.process_movement(
                     product_id=po_item.product.id,
@@ -277,11 +284,14 @@ class ProcurementService:
                     source_reference=f"GRN-{grn.id}",
                     idempotency_key=f"GRN-STK-{grn.id}-{po_item.product.id}",
                     user=user,
-                    unit_cost=po_item.unit_price,
-                    warehouse_id=po.warehouse.id
+                    unit_cost=unit_cost_func,
+                    warehouse_id=po.warehouse.id,
+                    skip_accounting=True,
                 )
+                grn_mv_ids.append(stk_movement.id)
 
                 total_grn_cost += line_cost
+                total_grn_foreign += line_cost_foreign
 
             # تحديث حالة أمر الشراء
             total_ordered = po.items.aggregate(sum_ord=Sum("ordered_qty"))["sum_ord"] or Decimal("0.0000")
@@ -297,8 +307,8 @@ class ProcurementService:
             inv_acc = AccountRoleRegistry.get_account_code("INVENTORY_CONTROL_ACCOUNT")
             grni_acc = AccountRoleRegistry.get_account_code("GRNI_CLEARING_ACCOUNT")
             lines_data = [
-                {"account_code": inv_acc, "debit": total_grn_cost, "credit": Decimal("0.00"), "description": f"GRN Inventory Asset Receipt #{grn_num}"},
-                {"account_code": grni_acc, "debit": Decimal("0.00"), "credit": total_grn_cost, "description": f"GRNI Account Credit #{grn_num}"}
+                {"account_code": inv_acc, "debit": total_grn_cost, "credit": Decimal("0.00"), "description": f"GRN Inventory Asset Receipt #{grn_num}", **fx_kw(po_curr, po_rate, po_is_foreign, foreign_debit=total_grn_foreign)},
+                {"account_code": grni_acc, "debit": Decimal("0.00"), "credit": total_grn_cost, "description": f"GRNI Account Credit #{grn_num}", **fx_kw(po_curr, po_rate, po_is_foreign, foreign_credit=total_grn_foreign)}
             ]
 
             draft_entry = LedgerCoreService.create_draft_entry(
@@ -312,6 +322,9 @@ class ProcurementService:
             journal_entry = LedgerCoreService.post_entry(draft_entry.id, user=user)
             grn.journal_entry = journal_entry
             grn.save(update_fields=["journal_entry"])
+            if grn_mv_ids and journal_entry:
+                from product.models import StockMovement
+                StockMovement.objects.filter(id__in=grn_mv_ids).update(journal_entry=journal_entry)
 
             logger.info(f"GRN #{grn_num} processed successfully. Stock updated & GL Entry #{journal_entry.id} posted.")
             return grn
@@ -393,22 +406,86 @@ class ProcurementService:
             bill.functional_amount = (total_bill_amount * exchange_rate).quantize(Decimal("0.01"))
             bill.save(update_fields=["total_amount", "functional_amount"])
 
-            # إنشاء القيد المحاسبي للفاتورة: Dr. GRNI / Dr/Cr. PPV / Cr. AP
+            # إنشاء القيد المحاسبي للفاتورة بالعملة الوظيفية: Dr. GRNI (بسعر صرف GRN) / Dr/Cr. PPV / Dr/Cr. FX / Cr. AP
+            from financial.services.accounting_integration_service import AccountingIntegrationService
+            bill_curr, bill_rate, bill_is_foreign = AccountingIntegrationService._get_document_currency_context(bill)
+            fx_kw = AccountingIntegrationService._fx_line_kwargs
+
+            total_grni_func = Decimal("0.00")
+            for b_item in bill.items.select_related("grn_item__grn", "grn_item__grn__purchase_order", "po_item").all():
+                grn_doc = b_item.grn_item.grn if b_item.grn_item else None
+                grn_rate = bill_rate
+                if grn_doc is not None:
+                    _, resolved_grn_rate, _ = AccountingIntegrationService._get_document_currency_context(grn_doc)
+                    if resolved_grn_rate != Decimal("1.000000") or not bill_is_foreign:
+                        grn_rate = resolved_grn_rate
+                    elif getattr(grn_doc, "purchase_order", None) is not None:
+                        _, po_rate, _ = AccountingIntegrationService._get_document_currency_context(grn_doc.purchase_order)
+                        grn_rate = po_rate
+                po_price = b_item.po_item.unit_price if b_item.po_item else b_item.unit_price
+                grni_line_foreign = (Decimal(str(b_item.billed_qty)) * Decimal(str(po_price))).quantize(Decimal("0.01"))
+                total_grni_func += (grni_line_foreign * grn_rate).quantize(Decimal("0.01"))
+
+            ap_func = bill.functional_amount
+            ppv_func = (total_ppv_variance * bill_rate).quantize(Decimal("0.01"))
+            fx_diff = (ap_func - total_grni_func - ppv_func).quantize(Decimal("0.01"))
+
             grni_acc = AccountRoleRegistry.get_account_code("GRNI_CLEARING_ACCOUNT")
             default_ap = AccountRoleRegistry.get_account_code("AP_CONTROL_ACCOUNT")
             ap_acc_code = supplier.financial_account.code if (hasattr(supplier, 'financial_account') and supplier.financial_account) else default_ap
             lines_data = [
-                {"account_code": grni_acc, "debit": total_grni_clearance, "credit": Decimal("0.00"), "description": f"GRNI Clearance for Bill #{supplier_bill_number}"},
-                {"account_code": ap_acc_code, "debit": Decimal("0.00"), "credit": total_bill_amount, "description": f"AP Payable to {supplier.name}"}
+                {
+                    "account_code": grni_acc,
+                    "debit": total_grni_func,
+                    "credit": Decimal("0.00"),
+                    "description": f"GRNI Clearance for Bill #{supplier_bill_number}",
+                    **fx_kw(bill_curr, bill_rate, bill_is_foreign, foreign_debit=total_grni_clearance),
+                },
+                {
+                    "account_code": ap_acc_code,
+                    "debit": Decimal("0.00"),
+                    "credit": ap_func,
+                    "description": f"AP Payable to {supplier.name}",
+                    **fx_kw(bill_curr, bill_rate, bill_is_foreign, foreign_credit=total_bill_amount),
+                }
             ]
 
-            if total_ppv_variance > Decimal("0.00"):
+            if ppv_func > Decimal("0.00"):
                 lines_data.append({
-                    "account_code": "50120_PPV", "debit": total_ppv_variance, "credit": Decimal("0.00"), "description": "PPV Unfavorable Variance Expense"
+                    "account_code": "50120_PPV",
+                    "debit": ppv_func,
+                    "credit": Decimal("0.00"),
+                    "description": "PPV Unfavorable Variance Expense",
+                    **fx_kw(bill_curr, bill_rate, bill_is_foreign, foreign_debit=total_ppv_variance),
                 })
-            elif total_ppv_variance < Decimal("0.00"):
+            elif ppv_func < Decimal("0.00"):
                 lines_data.append({
-                    "account_code": "50120_PPV", "debit": Decimal("0.00"), "credit": abs(total_ppv_variance), "description": "PPV Favorable Variance Credit"
+                    "account_code": "50120_PPV",
+                    "debit": Decimal("0.00"),
+                    "credit": abs(ppv_func),
+                    "description": "PPV Favorable Variance Credit",
+                    **fx_kw(bill_curr, bill_rate, bill_is_foreign, foreign_credit=abs(total_ppv_variance)),
+                })
+
+            if fx_diff > Decimal("0.00"):
+                from financial.services.role_registry import AccountRoleNames
+                fx_loss_acc = AccountRoleRegistry.get_account_by_role(AccountRoleNames.FX_REALIZED_LOSS)
+                loss_code = fx_loss_acc.code if fx_loss_acc else "54300"
+                lines_data.append({
+                    "account_code": loss_code,
+                    "debit": fx_diff,
+                    "credit": Decimal("0.00"),
+                    "description": f"Realized FX Loss on GRNI Settlement #{supplier_bill_number}",
+                })
+            elif fx_diff < Decimal("0.00"):
+                from financial.services.role_registry import AccountRoleNames
+                fx_gain_acc = AccountRoleRegistry.get_account_by_role(AccountRoleNames.FX_REALIZED_GAIN)
+                gain_code = fx_gain_acc.code if fx_gain_acc else "43100"
+                lines_data.append({
+                    "account_code": gain_code,
+                    "debit": Decimal("0.00"),
+                    "credit": abs(fx_diff),
+                    "description": f"Realized FX Gain on GRNI Settlement #{supplier_bill_number}",
                 })
 
             draft_entry = LedgerCoreService.create_draft_entry(
@@ -442,13 +519,22 @@ class ProcurementService:
             if return_qty <= Decimal("0.0000") or return_qty > grn_item.received_qty:
                 raise FinancialCoreError("Invalid return quantity.")
 
-            return_value = (return_qty * grn_item.unit_price).quantize(Decimal("0.01"))
+            from financial.services.accounting_integration_service import AccountingIntegrationService
+            grn_doc = grn_item.grn if getattr(grn_item.grn, "currency", None) else (grn_item.grn.purchase_order or grn_item.grn)
+            grn_curr, grn_rate, grn_is_foreign = AccountingIntegrationService._get_document_currency_context(grn_doc)
+            if getattr(grn_item.grn, "exchange_rate", None) and Decimal(str(grn_item.grn.exchange_rate)) > Decimal("0") and grn_is_foreign:
+                grn_rate = Decimal(str(grn_item.grn.exchange_rate)).quantize(Decimal("0.000001"))
+            fx_kw = AccountingIntegrationService._fx_line_kwargs
+
+            return_value_foreign = (return_qty * grn_item.unit_price).quantize(Decimal("0.01"))
+            return_value = (return_value_foreign * grn_rate).quantize(Decimal("0.01"))
+            unit_cost_func = (Decimal(str(grn_item.unit_price)) * grn_rate).quantize(Decimal("0.0001"))
 
             # خصم الكمية المستلمة
             grn_item.received_qty -= return_qty
             grn_item.save(update_fields=["received_qty"])
 
-            # سحب الحركة من أستاذ المخزون عبر MovementService
+            # سحب الحركة من أستاذ المخزون عبر MovementService (قيد GRNI/Inventory يُنشأ بالأسفل)
             movement_service = MovementService()
             stk_movement = movement_service.process_movement(
                 product_id=grn_item.product.id,
@@ -457,16 +543,17 @@ class ProcurementService:
                 source_reference=f"GRN-RET-{grn_item.grn.id}",
                 idempotency_key=f"GRN-RET-STK-{grn_item.id}-{return_qty}",
                 user=user,
-                unit_cost=grn_item.unit_price,
-                warehouse_id=grn_item.grn.warehouse.id
+                unit_cost=unit_cost_func,
+                warehouse_id=grn_item.grn.warehouse.id,
+                skip_accounting=True,
             )
 
             # قيد المحاسبة: Dr. GRNI / Cr. Inventory Asset
             grni_acc = AccountRoleRegistry.get_account_code("GRNI_CLEARING_ACCOUNT")
             inv_acc = AccountRoleRegistry.get_account_code("INVENTORY_CONTROL_ACCOUNT")
             lines_data = [
-                {"account_code": grni_acc, "debit": return_value, "credit": Decimal("0.00"), "description": f"Pre-Invoice Return GRNI Debit"},
-                {"account_code": inv_acc, "debit": Decimal("0.00"), "credit": return_value, "description": f"Pre-Invoice Return Inventory Credit"}
+                {"account_code": grni_acc, "debit": return_value, "credit": Decimal("0.00"), "description": "Pre-Invoice Return GRNI Debit", **fx_kw(grn_curr, grn_rate, grn_is_foreign, foreign_debit=return_value_foreign)},
+                {"account_code": inv_acc, "debit": Decimal("0.00"), "credit": return_value, "description": "Pre-Invoice Return Inventory Credit", **fx_kw(grn_curr, grn_rate, grn_is_foreign, foreign_credit=return_value_foreign)}
             ]
 
             draft_entry = LedgerCoreService.create_draft_entry(
@@ -478,6 +565,9 @@ class ProcurementService:
                 lines_data=lines_data
             )
             journal_entry = LedgerCoreService.post_entry(draft_entry.id, user=user)
+            if stk_movement and journal_entry:
+                stk_movement.journal_entry = journal_entry
+                stk_movement.save(update_fields=["journal_entry"])
 
             logger.info(f"Pre-Invoice GRN Return processed for GRNItem #{grn_item.id}: Qty={return_qty}, Value={return_value} EGP.")
 

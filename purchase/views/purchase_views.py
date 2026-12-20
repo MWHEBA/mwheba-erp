@@ -572,10 +572,11 @@ def purchase_create(request, supplier_id=None):
                     purchase.save()
 
                     # إنشاء حركات المخزون للفواتير غير الخدمية
+                    created_movements = []
                     if not purchase.is_service:
                         try:
                             from purchase.services.purchase_service import PurchaseService
-                            PurchaseService._create_stock_movements(purchase, request.user)
+                            created_movements = PurchaseService._create_stock_movements(purchase, request.user) or []
                             logger.info(f"✅ تم إنشاء حركات المخزون للفاتورة: {purchase.number}")
                         except Exception as e:
                             logger.error(f"❌ خطأ في إنشاء حركات المخزون: {str(e)}")
@@ -588,10 +589,21 @@ def purchase_create(request, supplier_id=None):
                         if journal_entry:
                             purchase.journal_entry = journal_entry
                             purchase.save(update_fields=['journal_entry'])
+                            if created_movements:
+                                from product.models import StockMovement
+                                StockMovement.objects.filter(id__in=[m.id for m in created_movements]).update(journal_entry=journal_entry)
                             logger.info(f"✅ تم إنشاء وربط القيد المحاسبي: {journal_entry.number} للفاتورة: {purchase.number}")
                     except Exception as e:
                         logger.error(f"❌ خطأ في إنشاء القيد المحاسبي لفاتورة المشتريات {purchase.number}: {str(e)}")
                         raise
+
+                    # تحديث رصيد المورد والأستاذ المساعد للموردين
+                    if purchase.supplier:
+                        from financial.services.partner_subledger_service import PartnerSubledgerService
+                        from financial.services.partner_balance_service import PartnerBalanceService
+                        PartnerSubledgerService.record_purchase_bill(purchase, request.user)
+                        func_tot = getattr(purchase, "total_functional", None) or (purchase.total * (getattr(purchase, "exchange_rate", Decimal("1.000000")) or Decimal("1.000000"))).quantize(Decimal("0.01"))
+                        PartnerBalanceService.apply_document_delta("supplier", purchase.supplier.id, func_tot, is_addition=True)
 
                     # إنشاء دفعة تلقائية للفواتير النقدية وترحيلها مباشرة
                     if invoice_type == "cash" and purchase.payment_method not in ["credit", ""]:
@@ -1171,6 +1183,15 @@ def purchase_update(request, pk):
                     adj_amt = Decimal(getattr(updated_purchase, 'adjustment_amount', 0) or 0)
                     updated_purchase.total = max(Decimal("0.00"), net_base + tax_value - wht_amt + adj_amt)
 
+                    from financial.services.accounting_integration_service import AccountingIntegrationService
+                    _, pur_rate, pur_is_foreign = AccountingIntegrationService._get_document_currency_context(updated_purchase)
+                    if pur_is_foreign:
+                        updated_purchase.total_foreign = updated_purchase.total
+                        updated_purchase.total_functional = AccountingIntegrationService._to_functional(updated_purchase.total, pur_rate)
+                    else:
+                        updated_purchase.total_foreign = Decimal("0.00")
+                        updated_purchase.total_functional = updated_purchase.total
+
                     # حفظ التعديلات
                     updated_purchase.save()
 
@@ -1181,6 +1202,7 @@ def purchase_update(request, pk):
                     from governance.services import MovementService
                     
                     movement_service = MovementService()
+                    edit_mv_ids = []
                     
                     for product_id, (new_quantity, item_unit_price) in new_items.items():
                         original_quantity = original_items.get(product_id, 0)
@@ -1196,6 +1218,12 @@ def purchase_update(request, pk):
                             # استخدام MovementService بدلاً من التحديث المباشر
                             try:
                                 if quantity_diff > 0:  # زيادة الكمية
+                                    if item_unit_price and item_unit_price > 0:
+                                        unit_cost_func = (Decimal(str(item_unit_price)) * pur_rate).quantize(Decimal('0.0001'))
+                                    elif product and product.cost_price and product.cost_price > 0:
+                                        unit_cost_func = Decimal(str(product.cost_price)).quantize(Decimal('0.0001'))
+                                    else:
+                                        unit_cost_func = Decimal('0.01')
                                     movement = movement_service.process_movement(
                                         product_id=product_id,
                                         quantity_change=Decimal(str(quantity_diff)),
@@ -1203,10 +1231,12 @@ def purchase_update(request, pk):
                                         source_reference=f"PUR-EDIT-{updated_purchase.number}",
                                         idempotency_key=f"purchase_edit_{updated_purchase.id}_{product_id}_increase_{timezone.now().timestamp()}",
                                         user=request.user,
-                                        unit_cost=item_unit_price if (item_unit_price and item_unit_price > 0) else (product.cost_price if (product and product.cost_price and product.cost_price > 0) else Decimal('0.01')),
+                                        unit_cost=unit_cost_func,
                                         document_number=updated_purchase.number,
-                                        notes=f"زيادة كمية منتج في تعديل فاتورة مشتريات رقم {updated_purchase.number}"
+                                        notes=f"زيادة كمية منتج في تعديل فاتورة مشتريات رقم {updated_purchase.number}",
+                                        skip_accounting=True,
                                     )
+                                    edit_mv_ids.append(movement.id)
                                 else:  # نقص الكمية
                                     movement = movement_service.process_movement(
                                         product_id=product_id,
@@ -1216,8 +1246,10 @@ def purchase_update(request, pk):
                                         idempotency_key=f"purchase_edit_{updated_purchase.id}_{product_id}_decrease_{timezone.now().timestamp()}",
                                         user=request.user,
                                         document_number=updated_purchase.number,
-                                        notes=f"نقص كمية منتج في تعديل فاتورة مشتريات رقم {updated_purchase.number}"
+                                        notes=f"نقص كمية منتج في تعديل فاتورة مشتريات رقم {updated_purchase.number}",
+                                        skip_accounting=True,
                                     )
+                                    edit_mv_ids.append(movement.id)
                                 
                                 logger.info(
                                     f"✅ تم تحديث المخزون عبر MovementService: {movement.id} - "
@@ -1246,8 +1278,10 @@ def purchase_update(request, pk):
                                     idempotency_key=f"purchase_edit_{updated_purchase.id}_{product_id}_delete_{timezone.now().timestamp()}",
                                     user=request.user,
                                     document_number=updated_purchase.number,
-                                    notes=f"حذف منتج من فاتورة مشتريات رقم {updated_purchase.number}"
+                                    notes=f"حذف منتج من فاتورة مشتريات رقم {updated_purchase.number}",
+                                    skip_accounting=True,
                                 )
+                                edit_mv_ids.append(movement.id)
                                 
                                 logger.info(
                                     f"✅ تم خصم المخزون عبر MovementService: {movement.id} - "
@@ -1257,7 +1291,10 @@ def purchase_update(request, pk):
                                 logger.error(f"❌ خطأ في خصم المخزون عبر MovementService: {str(e)}")
                                 raise
 
-                    # تحديث مديونية المورد (يتم تنفيذه من خلال الإشارة في signals.py)
+                    # تحديث مديونية المورد والأستاذ المساعد للموردين عند التعديل
+                    if updated_purchase.supplier:
+                        from financial.services.partner_subledger_service import PartnerSubledgerService
+                        PartnerSubledgerService.record_purchase_bill(updated_purchase, request.user)
 
                     # إنشاء قيد تصحيحي إذا كانت الفاتورة مرحّلة
                     if has_posted_entry:
@@ -1271,6 +1308,10 @@ def purchase_update(request, pk):
                                 old_total=original_total,
                                 user=request.user
                             )
+                            linked_entry = adjustment_entry or updated_purchase.journal_entry
+                            if linked_entry and edit_mv_ids:
+                                from product.models import StockMovement
+                                StockMovement.objects.filter(id__in=edit_mv_ids).update(journal_entry=linked_entry)
                             
                             if adjustment_entry:
                                 messages.success(
@@ -1316,6 +1357,7 @@ def purchase_update(request, pk):
 
     from financial.models import Currency, CostCenter
     from financial.services.exchange_rate_service import ExchangeRateService
+    from financial.models import Currency
     currencies_qs = Currency.objects.filter(is_active=True).order_by("code")
     functional_currency = ExchangeRateService.get_functional_currency() or Currency.objects.filter(is_functional=True).first()
     selected_curr_id = purchase.currency_id if purchase.currency_id else (functional_currency.id if functional_currency else None)
@@ -1678,12 +1720,17 @@ def purchase_duplicate(request, pk):
         "financial_category": original.financial_category,
     })
 
+    from financial.models import Currency
+    currencies_qs = Currency.objects.filter(is_active=True).order_by("code")
+
     context = {
         "form": form,
         "products": products,
         "product_categories": product_categories,
         "suppliers": suppliers,
         "warehouses": warehouses,
+        "currencies": currencies_qs,
+        "active_currencies": currencies_qs,
         "next_purchase_number": next_purchase_number,
         "selected_supplier": selected_supplier,
         "is_service_invoice": is_service_invoice,

@@ -442,19 +442,30 @@ def purchase_return_confirm(request, pk):
     try:
         with transaction.atomic():
             from governance.services.movement_service import MovementService
+            from purchase.services.purchase_service import PurchaseService
+            from financial.services.accounting_integration_service import AccountingIntegrationService
 
+            journal_entry = PurchaseService._create_return_journal_entry(purchase_return, request.user)
+            if journal_entry:
+                purchase_return.journal_entry = journal_entry
+
+            _, rate, _ = AccountingIntegrationService._get_document_currency_context(purchase_return.purchase)
             movement_service = MovementService()
             for return_item in purchase_return.items.select_related('product').all():
+                unit_cost_func = (Decimal(str(return_item.unit_price or 0)) * rate).quantize(Decimal('0.0001'))
                 movement_service.process_movement(
                     product_id=return_item.product_id,
-                    quantity_change=return_item.quantity,
+                    quantity_change=-abs(return_item.quantity),
                     movement_type='out',
                     source_reference=f"PURCHASE_RETURN:{purchase_return.number}",
                     idempotency_key=f"SM:purchase_return:{purchase_return.id}:item:{return_item.id}",
                     user=request.user,
+                    unit_cost=unit_cost_func,
                     warehouse_id=purchase_return.warehouse_id,
                     document_number=purchase_return.number,
                     notes=f"مرتجع مشتريات - {return_item.reason or 'إرجاع بضاعة'}",
+                    skip_accounting=True,
+                    existing_journal_entry=journal_entry,
                 )
 
             # تحديث حالة المرتجع إلى مؤكد

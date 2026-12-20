@@ -41,6 +41,64 @@ class AccountingIntegrationService:
     }
 
     @classmethod
+    def _get_functional_currency_code(cls) -> str:
+        """استرجاع كود العملة الوظيفية للنظام ديناميكياً"""
+        try:
+            from financial.services.exchange_rate_service import ExchangeRateService
+            func_curr = ExchangeRateService.get_functional_currency()
+            return (getattr(func_curr, "code", None) or "EGP").upper()
+        except Exception:
+            return "EGP"
+
+    @classmethod
+    def _get_document_currency_context(cls, document) -> Tuple[str, Decimal, bool]:
+        """
+        إرجاع (currency_code, exchange_rate, is_foreign) لأي مستند مع مقارنة ديناميكية بالعملة الوظيفية
+        """
+        func_code = cls._get_functional_currency_code()
+        raw_curr = getattr(document, "currency", None)
+        if raw_curr is None:
+            curr_code = func_code
+            is_functional = True
+        elif hasattr(raw_curr, "code"):
+            curr_code = (raw_curr.code or func_code).upper()
+            is_functional = bool(getattr(raw_curr, "is_functional", curr_code == func_code))
+        else:
+            curr_code = (str(raw_curr) or func_code).upper()
+            is_functional = (curr_code == func_code)
+
+        raw_rate = getattr(document, "exchange_rate", None)
+        rate = Decimal(str(raw_rate)) if raw_rate else Decimal("1.000000")
+        if is_functional or rate <= Decimal("0"):
+            rate = Decimal("1.000000")
+
+        is_foreign = (not is_functional) and (curr_code != func_code)
+        return curr_code, rate.quantize(Decimal("0.000001")), is_foreign
+
+    @classmethod
+    def _to_functional(cls, amount: Decimal, rate: Decimal) -> Decimal:
+        """تحويل المبلغ من عملة المستند إلى العملة الوظيفية مقرباً لرقمين عشريين"""
+        return (Decimal(str(amount or 0)) * rate).quantize(Decimal("0.01"))
+
+    @classmethod
+    def _fx_line_kwargs(
+        cls,
+        currency_code: str,
+        rate: Decimal,
+        is_foreign: bool,
+        foreign_debit: Decimal = Decimal("0.00"),
+        foreign_credit: Decimal = Decimal("0.00"),
+    ) -> Dict[str, Any]:
+        """تجهيز حقول العملة الأجنبية لبند القيد المحاسبي"""
+        func_code = cls._get_functional_currency_code()
+        return {
+            "currency": currency_code if is_foreign else func_code,
+            "exchange_rate": rate if is_foreign else Decimal("1.000000"),
+            "foreign_debit": Decimal(str(foreign_debit or 0)).quantize(Decimal("0.01")) if is_foreign else Decimal("0.00"),
+            "foreign_credit": Decimal(str(foreign_credit or 0)).quantize(Decimal("0.01")) if is_foreign else Decimal("0.00"),
+        }
+
+    @classmethod
     def create_sale_journal_entry(
         cls, sale, user: Optional[AbstractBaseUser] = None
     ) -> Optional[JournalEntry]:
@@ -61,21 +119,25 @@ class AccountingIntegrationService:
                     logger.error(error_msg)
                     raise ValidationError(error_msg)
 
-                total_sale_amount = sale.total
+                curr_code, rate, is_foreign = cls._get_document_currency_context(sale)
+                total_sale_foreign = Decimal(str(sale.total or 0))
+                total_sale_func = cls._to_functional(total_sale_foreign, rate)
                 total_cost_amount = sum(cls._get_item_cost(item) for item in sale.items.all() if not item.product.is_service)
 
                 lines = [
                     JournalEntryLineData(
                         account_code=customer_account.code,
-                        debit=total_sale_amount,
+                        debit=total_sale_func,
                         credit=Decimal("0.00"),
-                        description=f"مبيعات - {customer_name} - فاتورة {sale.number}"
+                        description=f"مبيعات - {customer_name} - فاتورة {sale.number}",
+                        **cls._fx_line_kwargs(curr_code, rate, is_foreign, foreign_debit=total_sale_foreign)
                     ),
                     JournalEntryLineData(
                         account_code=accounts["sales_revenue"].code,
                         debit=Decimal("0.00"),
-                        credit=total_sale_amount,
-                        description=f"إيرادات مبيعات - فاتورة {sale.number}"
+                        credit=total_sale_func,
+                        description=f"إيرادات مبيعات - فاتورة {sale.number}",
+                        **cls._fx_line_kwargs(curr_code, rate, is_foreign, foreign_credit=total_sale_foreign)
                     )
                 ]
 
@@ -160,9 +222,18 @@ class AccountingIntegrationService:
                 
                 # Prepare journal entry lines
                 lines = []
+                curr_code, rate, is_foreign = cls._get_document_currency_context(purchase)
                 
-                # حساب صافي البضاعة/المصروف (المبلغ قبل الضريبة والخصم)
-                net_purchase_amount = max(Decimal("0.00"), purchase.subtotal - purchase.discount)
+                # حساب صافي البضاعة/المصروف والضرائب بعملة الفاتورة ثم تحويلها للعملة الوظيفية
+                net_purchase_foreign = max(Decimal("0.00"), Decimal(str(purchase.subtotal or 0)) - Decimal(str(purchase.discount or 0)))
+                vat_foreign = Decimal(str(purchase.tax or 0)) if (getattr(purchase, 'vat_active', False) and purchase.tax and purchase.tax > Decimal("0.00")) else Decimal("0.00")
+                wht_foreign = Decimal(str(purchase.wht_amount or 0)) if (getattr(purchase, 'wht_active', False) and purchase.wht_amount and purchase.wht_amount > Decimal("0.00")) else Decimal("0.00")
+
+                net_purchase_func = cls._to_functional(net_purchase_foreign, rate)
+                vat_func = cls._to_functional(vat_foreign, rate)
+                wht_func = cls._to_functional(wht_foreign, rate)
+                net_supplier_func = max(Decimal("0.00"), net_purchase_func + vat_func - wht_func)
+                net_supplier_foreign = max(Decimal("0.00"), net_purchase_foreign + vat_foreign - wht_foreign)
                 
                 # 1. قيد المخزون أو المصروفات (مدين)
                 if purchase.is_service:
@@ -180,9 +251,10 @@ class AccountingIntegrationService:
                     lines.append(
                         JournalEntryLineData(
                             account_code=expense_account.code,
-                            debit=net_purchase_amount,
+                            debit=net_purchase_func,
                             credit=Decimal("0.00"),
-                            description=f"مصروفات {purchase.service_type_display or 'خدمات'} - فاتورة {purchase.number}"
+                            description=f"مصروفات {purchase.service_type_display or 'خدمات'} - فاتورة {purchase.number}",
+                            **cls._fx_line_kwargs(curr_code, rate, is_foreign, foreign_debit=net_purchase_foreign)
                         )
                     )
                 else:
@@ -203,35 +275,38 @@ class AccountingIntegrationService:
                     lines.append(
                         JournalEntryLineData(
                             account_code=goods_account.code,
-                            debit=net_purchase_amount,
+                            debit=net_purchase_func,
                             credit=Decimal("0.00"),
-                            description=f"مشتريات مخزون - فاتورة {purchase.number}"
+                            description=f"مشتريات مخزون - فاتورة {purchase.number}",
+                            **cls._fx_line_kwargs(curr_code, rate, is_foreign, foreign_debit=net_purchase_foreign)
                         )
                     )
 
                 # 2. قيد ضريبة القيمة المضافة (مدخلات) - مدين
-                if getattr(purchase, 'vat_active', False) and purchase.tax and purchase.tax > Decimal("0.00"):
+                if vat_func > Decimal("0.00"):
                     from financial.services.role_registry import AccountRoleRegistry
                     vat_code = AccountRoleRegistry.resolve_role_code("VAT_INPUT") or "11510"
                     lines.append(
                         JournalEntryLineData(
                             account_code=vat_code,
-                            debit=purchase.tax,
+                            debit=vat_func,
                             credit=Decimal("0.00"),
-                            description=f"ضريبة القيمة المضافة مدخلات - فاتورة {purchase.number}"
+                            description=f"ضريبة القيمة المضافة مدخلات - فاتورة {purchase.number}",
+                            **cls._fx_line_kwargs(curr_code, rate, is_foreign, foreign_debit=vat_foreign)
                         )
                     )
 
                 # 3. قيد ضريبة الخصم والإضافة (WHT) - دائن
-                if getattr(purchase, 'wht_active', False) and purchase.wht_amount and purchase.wht_amount > Decimal("0.00"):
+                if wht_func > Decimal("0.00"):
                     from financial.services.role_registry import AccountRoleRegistry
                     wht_code = AccountRoleRegistry.resolve_role_code("WITHHOLDING_TAX_PAYABLE") or AccountRoleRegistry.resolve_role_code("INCOME_TAX") or "21810"
                     lines.append(
                         JournalEntryLineData(
                             account_code=wht_code,
                             debit=Decimal("0.00"),
-                            credit=purchase.wht_amount,
-                            description=f"ضريبة خصم المنبع - فاتورة {purchase.number}"
+                            credit=wht_func,
+                            description=f"ضريبة خصم المنبع - فاتورة {purchase.number}",
+                            **cls._fx_line_kwargs(curr_code, rate, is_foreign, foreign_credit=wht_foreign)
                         )
                     )
 
@@ -258,18 +333,14 @@ class AccountingIntegrationService:
                     line_description = f"مشتريات من \"{purchase.supplier.name}\" - {items_text}"
                 else:
                     line_description = f"مشتريات - المورد {purchase.supplier.name} - فاتورة {purchase.number}"
-                
-                # حساب صافي المستحق للمورد بعد خصم ضريبة المنبع
-                net_supplier_payable = purchase.total
-                if getattr(purchase, 'wht_active', False) and purchase.wht_amount and purchase.wht_amount > Decimal("0.00"):
-                    net_supplier_payable = max(Decimal("0.00"), purchase.total - purchase.wht_amount)
 
                 lines.append(
                     JournalEntryLineData(
                         account_code=supplier_account.code,
                         debit=Decimal("0.00"),
-                        credit=net_supplier_payable,
-                        description=line_description
+                        credit=net_supplier_func,
+                        description=line_description,
+                        **cls._fx_line_kwargs(curr_code, rate, is_foreign, foreign_credit=net_supplier_foreign)
                     )
                 )
                 
@@ -336,14 +407,17 @@ class AccountingIntegrationService:
 
                 # Prepare journal entry lines
                 lines = []
+                curr_code, rate, is_foreign = cls._get_document_currency_context(sale_return.sale)
+                total_return_func = cls._to_functional(total_return, rate)
                 
                 # قيد عكس الإيراد (مدين إيرادات)
                 lines.append(
                     JournalEntryLineData(
                         account_code=accounts["sales_revenue"].code,
-                        debit=total_return,
+                        debit=total_return_func,
                         credit=Decimal("0.00"),
-                        description=f"عكس إيرادات - مرتجع {sale_return.number}"
+                        description=f"عكس إيرادات - مرتجع {sale_return.number}",
+                        **cls._fx_line_kwargs(curr_code, rate, is_foreign, foreign_debit=total_return)
                     )
                 )
 
@@ -369,8 +443,9 @@ class AccountingIntegrationService:
                     JournalEntryLineData(
                         account_code=customer_account.code,
                         debit=Decimal("0.00"),
-                        credit=total_return,
-                        description=f"تخفيض ذمم {customer_name} - مرتجع {sale_return.number}"
+                        credit=total_return_func,
+                        description=f"تخفيض ذمم {customer_name} - مرتجع {sale_return.number}",
+                        **cls._fx_line_kwargs(curr_code, rate, is_foreign, foreign_credit=total_return)
                     )
                 )
 
@@ -396,7 +471,7 @@ class AccountingIntegrationService:
                 # Create journal entry via AccountingGateway
                 gateway = AccountingGateway()
                 journal_entry = gateway.create_journal_entry(
-                    source_module='sales',
+                    source_module='sale',
                     source_model='SaleReturn',
                     source_id=sale_return.id,
                     lines=lines,
@@ -1326,6 +1401,7 @@ class AccountingIntegrationService:
             logger.error(traceback.format_exc())
             return None
 
+    @classmethod
     def create_sale_adjustment_entry(
         cls,
         sale,
@@ -1379,9 +1455,9 @@ class AccountingIntegrationService:
                 # معالجة فرق الإجمالي (الإيرادات والعملاء/أولياء الأمور)
                 if total_difference != 0:
                     customer_account = None
-                    customer_name = sale.customer.name if sale.customer else (sale.parent.name if sale.parent else "عميل")
+                    customer_name = sale.customer.name if sale.customer else (getattr(sale, 'parent', None).name if getattr(sale, 'parent', None) else "عميل")
                     
-                    if sale.parent:
+                    if getattr(sale, 'parent', None):
                         customer_account = cls._get_parent_account(sale.parent)
                         if not customer_account:
                             logger.warning(f"⚠️ ولي الأمر {sale.parent.name} ليس له حساب محاسبي - سيتم إنشاء حساب جديد")
@@ -1404,32 +1480,39 @@ class AccountingIntegrationService:
                         logger.error(error_msg)
                         raise ValueError(error_msg)
                     
+                    curr_code, rate, is_foreign = cls._get_document_currency_context(sale)
+                    abs_diff_foreign = abs(total_difference)
+                    abs_diff_func = cls._to_functional(abs_diff_foreign, rate)
+
                     if total_difference > 0:  # زيادة في الفاتورة
                         lines.append(JournalEntryLineData(
                             account_code=customer_account.code,
-                            debit=total_difference,
+                            debit=abs_diff_func,
                             credit=Decimal("0.00"),
-                            description=f"زيادة ذمة {customer_name} - تصحيح فاتورة {sale.number}"
+                            description=f"زيادة ذمة {customer_name} - تصحيح فاتورة {sale.number}",
+                            **cls._fx_line_kwargs(curr_code, rate, is_foreign, foreign_debit=abs_diff_foreign)
                         ))
                         lines.append(JournalEntryLineData(
                             account_code=accounts["sales_revenue"].code,
                             debit=Decimal("0.00"),
-                            credit=total_difference,
-                            description=f"زيادة إيرادات - تصحيح فاتورة {sale.number}"
+                            credit=abs_diff_func,
+                            description=f"زيادة إيرادات - تصحيح فاتورة {sale.number}",
+                            **cls._fx_line_kwargs(curr_code, rate, is_foreign, foreign_credit=abs_diff_foreign)
                         ))
                     else:  # نقص في الفاتورة
-                        abs_diff = abs(total_difference)
                         lines.append(JournalEntryLineData(
                             account_code=customer_account.code,
                             debit=Decimal("0.00"),
-                            credit=abs_diff,
-                            description=f"تخفيض ذمة {customer_name} - تصحيح فاتورة {sale.number}"
+                            credit=abs_diff_func,
+                            description=f"تخفيض ذمة {customer_name} - تصحيح فاتورة {sale.number}",
+                            **cls._fx_line_kwargs(curr_code, rate, is_foreign, foreign_credit=abs_diff_foreign)
                         ))
                         lines.append(JournalEntryLineData(
                             account_code=accounts["sales_revenue"].code,
-                            debit=abs_diff,
+                            debit=abs_diff_func,
                             credit=Decimal("0.00"),
-                            description=f"تخفيض إيرادات - تصحيح فاتورة {sale.number}"
+                            description=f"تخفيض إيرادات - تصحيح فاتورة {sale.number}",
+                            **cls._fx_line_kwargs(curr_code, rate, is_foreign, foreign_debit=abs_diff_foreign)
                         ))
                 
                 # معالجة فرق التكلفة (تكلفة البضاعة والمخزون)
@@ -1465,7 +1548,7 @@ class AccountingIntegrationService:
                 # Create journal entry via AccountingGateway
                 gateway = AccountingGateway()
                 adjustment_entry = gateway.create_journal_entry(
-                    source_module='sales',
+                    source_module='sale',
                     source_model='Sale',
                     source_id=sale.id,
                     lines=lines,
@@ -1561,38 +1644,45 @@ class AccountingIntegrationService:
                         logger.error(error_msg)
                         raise ValueError(error_msg)
                 
+                curr_code, rate, is_foreign = cls._get_document_currency_context(purchase)
+                abs_diff_foreign = abs(total_difference)
+                abs_diff_func = cls._to_functional(abs_diff_foreign, rate)
+
                 if total_difference > 0:  # زيادة في الفاتورة
                     lines.append(JournalEntryLineData(
                         account_code=accounts["inventory"].code,
-                        debit=total_difference,
+                        debit=abs_diff_func,
                         credit=Decimal("0.00"),
-                        description=f"زيادة مخزون - تصحيح فاتورة {purchase.number}"
+                        description=f"زيادة مخزون - تصحيح فاتورة {purchase.number}",
+                        **cls._fx_line_kwargs(curr_code, rate, is_foreign, foreign_debit=abs_diff_foreign)
                     ))
                     lines.append(JournalEntryLineData(
                         account_code=supplier_account.code,
                         debit=Decimal("0.00"),
-                        credit=total_difference,
-                        description=f"زيادة مديونية المورد {purchase.supplier.name} - تصحيح فاتورة {purchase.number}"
+                        credit=abs_diff_func,
+                        description=f"زيادة مديونية المورد {purchase.supplier.name} - تصحيح فاتورة {purchase.number}",
+                        **cls._fx_line_kwargs(curr_code, rate, is_foreign, foreign_credit=abs_diff_foreign)
                     ))
                 else:  # نقص في الفاتورة
-                    abs_diff = abs(total_difference)
                     lines.append(JournalEntryLineData(
                         account_code=accounts["inventory"].code,
                         debit=Decimal("0.00"),
-                        credit=abs_diff,
-                        description=f"تخفيض مخزون - تصحيح فاتورة {purchase.number}"
+                        credit=abs_diff_func,
+                        description=f"تخفيض مخزون - تصحيح فاتورة {purchase.number}",
+                        **cls._fx_line_kwargs(curr_code, rate, is_foreign, foreign_credit=abs_diff_foreign)
                     ))
                     lines.append(JournalEntryLineData(
                         account_code=supplier_account.code,
-                        debit=abs_diff,
+                        debit=abs_diff_func,
                         credit=Decimal("0.00"),
-                        description=f"تخفيض مديونية المورد {purchase.supplier.name} - تصحيح فاتورة {purchase.number}"
+                        description=f"تخفيض مديونية المورد {purchase.supplier.name} - تصحيح فاتورة {purchase.number}",
+                        **cls._fx_line_kwargs(curr_code, rate, is_foreign, foreign_debit=abs_diff_foreign)
                     ))
                 
                 # Create journal entry via AccountingGateway
                 gateway = AccountingGateway()
                 adjustment_entry = gateway.create_journal_entry(
-                    source_module='purchases',
+                    source_module='purchase',
                     source_model='Purchase',
                     source_id=purchase.id,
                     lines=lines,
@@ -1708,7 +1798,7 @@ class AccountingIntegrationService:
             customer_account = None
             customer_name = ""
             
-            if sale.parent:
+            if getattr(sale, 'parent', None):
                 # استخدام ولي الأمر
                 customer_account = cls._get_parent_account(sale.parent)
                 customer_name = sale.parent.name
@@ -1851,14 +1941,22 @@ class AccountingIntegrationService:
                     if line_debit == 0 and line_credit == 0:
                         continue
                     
-                    # إنشاء البند العكسي - عكس الجهات تماماً
+                    # إنشاء البند العكسي - عكس الجهات والعملة الأجنبية تماماً
+                    orig_curr = getattr(original_line, 'currency', None) or cls._get_functional_currency_code()
+                    orig_rate = Decimal(str(getattr(original_line, 'exchange_rate', None) or '1.000000'))
+                    rev_foreign_debit = (Decimal(str(getattr(original_line, 'foreign_credit', 0) or 0)) * refund_ratio).quantize(Decimal('0.01'))
+                    rev_foreign_credit = (Decimal(str(getattr(original_line, 'foreign_debit', 0) or 0)) * refund_ratio).quantize(Decimal('0.01'))
                     lines.append(JournalEntryLineData(
                         account_code=original_line.account.code,
                         debit=line_credit,   # الدائن الأصلي يصبح مدين في العكسي
                         credit=line_debit,   # المدين الأصلي يصبح دائن في العكسي
                         description=f"عكس: {original_line.description}",
                         cost_center=original_line.cost_center.code if original_line.cost_center else None,
-                        project=original_line.project.code if original_line.project else None
+                        project=original_line.project.code if original_line.project else None,
+                        currency=orig_curr,
+                        exchange_rate=orig_rate,
+                        foreign_debit=rev_foreign_debit,
+                        foreign_credit=rev_foreign_credit,
                     ))
                 
                 # Create journal entry via AccountingGateway

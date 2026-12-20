@@ -117,9 +117,26 @@ def update_customer_balance_on_payment_delete(sender, instance, **kwargs):
 @receiver(post_delete, sender=Sale)
 def update_customer_balance_on_sale_delete(sender, instance, **kwargs):
     """
-    تحديث رصيد العميل عند حذف فاتورة مبيعات (Safety Net)
+    تحديث رصيد العميل وإغلاق حركة الأستاذ المساعد عند حذف فاتورة مبيعات (Safety Net)
     """
     if instance.customer:
+        try:
+            from decimal import Decimal
+            from django.db.models import Q
+            from customer.models import CustomerTransaction
+            CustomerTransaction.objects.filter(
+                customer_id=instance.customer_id,
+                transaction_type="INVOICE",
+            ).filter(
+                Q(reference_id=str(instance.id)) | Q(transaction_number=instance.number)
+            ).update(
+                status="CLOSED",
+                open_amount=Decimal("0.00"),
+                open_amount_functional=Decimal("0.00"),
+                open_amount_foreign=Decimal("0.00"),
+            )
+        except Exception as e:
+            logger.warning(f"Could not close CustomerTransaction on Sale delete {instance.number}: {e}")
         recalculate_customer_balance(instance.customer)
 
 

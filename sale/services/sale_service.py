@@ -551,6 +551,7 @@ class SaleService:
         )
 
         # 1. إلغاء حركات المخزن القديمة للبنود الفيزيائية بدقة على مخزن كل بند
+        restored_mv_ids = []
         movement_service = MovementService()
         for item in sale.items.all():
             if not item.product.is_service:
@@ -565,7 +566,7 @@ class SaleService:
                     item_unit_cost = item.product.cost_price
 
                 try:
-                    movement_service.process_movement(
+                    restored_mv = movement_service.process_movement(
                         product_id=item.product.id,
                         quantity_change=item.quantity,  # موجب لاستعادة الكمية المصروفة
                         movement_type='in',
@@ -575,8 +576,10 @@ class SaleService:
                         unit_cost=item_unit_cost,
                         notes=f'تعديل فاتورة رقم {sale.number} - استرجاع كمية سابقة',
                         movement_date=sale.date,
-                        warehouse_id=wh_id
+                        warehouse_id=wh_id,
+                        skip_accounting=True,
                     )
+                    restored_mv_ids.append(restored_mv.id)
                 except Exception as e:
                     logger.warning(f"⚠️ يتعذر استرجاع حركات مخزن البند {item.id}: {e}")
 
@@ -655,6 +658,9 @@ class SaleService:
             if journal_entry:
                 sale.journal_entry = journal_entry
                 sale.save(update_fields=['journal_entry'])
+                if restored_mv_ids:
+                    from product.models import StockMovement
+                    StockMovement.objects.filter(id__in=restored_mv_ids).update(journal_entry=journal_entry)
         except Exception as e:
             logger.error(f"❌ فشل إنشاء القيد المحاسبي المعدل للفاتورة {sale.number}: {e}")
             raise ValidationError(f"فشل إنشاء القيد المحاسبي التعديلي: {e}")
@@ -665,6 +671,11 @@ class SaleService:
         except Exception as e:
             logger.error(f"❌ فشل إنشاء حركات المخزون المعدلة للفاتورة {sale.number}: {e}")
             raise ValidationError(f"فشل تحديث حركات المخزون المعدلة: {e}")
+
+        # 9. تحديث حركة الأستاذ المساعد للعميل بالرقم والقيمة والقيد المحدّث
+        if sale.customer:
+            from financial.services.partner_subledger_service import PartnerSubledgerService
+            PartnerSubledgerService.record_sale_invoice(sale, user)
 
         logger.info(f"✅ تم تعديل الفاتورة بنجاح: {sale.number}")
         return sale
@@ -831,18 +842,39 @@ class SaleService:
             lines = []
             customer_name = getattr(sale.customer, 'name', '')
             cust_suffix = f" - {customer_name}" if customer_name else ""
+
+            from financial.services.accounting_integration_service import AccountingIntegrationService
+            curr_code, rate, is_foreign = AccountingIntegrationService._get_document_currency_context(sale)
+            to_func = AccountingIntegrationService._to_functional
+            fx_kw = AccountingIntegrationService._fx_line_kwargs
+
+            commercial_debit_total = Decimal('0.00')
+            commercial_credit_total = Decimal('0.00')
             
-            # مدين: العملاء / الخزينة / البنك (بصافي المستحق على الفاتورة)
-            target_debit_amount = sale.contract_total if (getattr(sale, 'is_installment_sale', False) and sale.contract_total) else sale.total
-            if target_debit_amount > Decimal('0'):
+            # مدين: العملاء / الخزينة / البنك (مثبّت على صافي المستحق بعد خصم WHT بالعملة الوظيفية)
+            is_inst = getattr(sale, 'is_installment_sale', False)
+            raw_target_foreign = Decimal(str((sale.contract_total if (is_inst and sale.contract_total) else sale.total) or 0))
+            wht_active_flag = bool(getattr(sale, 'wht_active', False) and sale.wht_amount and sale.wht_amount > Decimal('0'))
+            wht_foreign = Decimal(str(sale.wht_amount)) if wht_active_flag else Decimal('0.00')
+
+            target_debit_foreign = max(Decimal('0.00'), raw_target_foreign - wht_foreign)
+            stored_func_total = getattr(sale, 'contract_total_functional', None) if is_inst else getattr(sale, 'total_functional', None)
+            if stored_func_total and Decimal(str(stored_func_total)) > Decimal('0.00') and not wht_active_flag:
+                target_debit_func = Decimal(str(stored_func_total)).quantize(Decimal('0.01'))
+            else:
+                target_debit_func = to_func(target_debit_foreign, rate)
+
+            if target_debit_func > Decimal('0'):
                 lines.append(
                     JournalEntryLineData(
                         account_code=debit_account.code,
-                        debit=target_debit_amount,
+                        debit=target_debit_func,
                         credit=Decimal('0'),
-                        description=f'مبيعات - فاتورة {sale.number}{cust_suffix}'
+                        description=f'مبيعات - فاتورة {sale.number}{cust_suffix}',
+                        **fx_kw(curr_code, rate, is_foreign, foreign_debit=target_debit_foreign)
                     )
                 )
+                commercial_debit_total += target_debit_func
             
             # مدين: ضريبة الخصم والإضافة (WHT 1% محجوزة لدى العميل) إذا كانت مفعلة
             if getattr(sale, 'wht_active', False) and sale.wht_amount and sale.wht_amount > Decimal('0'):
@@ -864,14 +896,18 @@ class SaleService:
                         wht_account = None
 
                 if wht_account:
+                    wht_foreign = Decimal(str(sale.wht_amount))
+                    wht_func = to_func(wht_foreign, rate)
                     lines.append(
                         JournalEntryLineData(
                             account_code=wht_account.code,
-                            debit=sale.wht_amount,
+                            debit=wht_func,
                             credit=Decimal('0'),
-                            description=f'ضريبة مخصومة ومحجوزة لدى الغير (WHT) - فاتورة {sale.number}{cust_suffix}'
+                            description=f'ضريبة مخصومة ومحجوزة لدى الغير (WHT) - فاتورة {sale.number}{cust_suffix}',
+                            **fx_kw(curr_code, rate, is_foreign, foreign_debit=wht_foreign)
                         )
                     )
+                    commercial_debit_total += wht_func
 
             # دائن: ضريبة القيمة المضافة (VAT 14% مخرجات) إذا كانت مفعلة
             if getattr(sale, 'vat_active', False) and sale.tax and sale.tax > Decimal('0'):
@@ -893,14 +929,18 @@ class SaleService:
                         vat_account = None
 
                 if vat_account:
+                    vat_foreign = Decimal(str(sale.tax))
+                    vat_func = to_func(vat_foreign, rate)
                     lines.append(
                         JournalEntryLineData(
                             account_code=vat_account.code,
                             debit=Decimal('0'),
-                            credit=sale.tax,
-                            description=f'ضريبة القيمة المضافة مخرجات - فاتورة {sale.number}{cust_suffix}'
+                            credit=vat_func,
+                            description=f'ضريبة القيمة المضافة مخرجات - فاتورة {sale.number}{cust_suffix}',
+                            **fx_kw(curr_code, rate, is_foreign, foreign_credit=vat_foreign)
                         )
                     )
+                    commercial_credit_total += vat_func
                 else:
                     # في حالة تعذر إيجاد حساب الضريبة تضاف لأول سطر إيراد لضمان توازن القيد التام
                     if revenue_groups:
@@ -927,27 +967,55 @@ class SaleService:
                         unearned_account = None
 
                 if unearned_account:
+                    markup_foreign = Decimal(str(sale.markup_amount))
+                    markup_func = to_func(markup_foreign, rate)
                     lines.append(
                         JournalEntryLineData(
                             account_code=unearned_account.code,
                             debit=Decimal('0'),
-                            credit=sale.markup_amount,
-                            description=f'فوائد تقسيط غير محققة مؤجلة - فاتورة {sale.number}{cust_suffix}'
+                            credit=markup_func,
+                            description=f'فوائد تقسيط غير محققة مؤجلة - فاتورة {sale.number}{cust_suffix}',
+                            **fx_kw(curr_code, rate, is_foreign, foreign_credit=markup_foreign)
                         )
                     )
+                    commercial_credit_total += markup_func
+
+            # تجهيز سطور الإيرادات بالعملة الوظيفية ومواءمة فروق التقريب مع سطر العميل المثبّت
+            adj_amt_foreign = Decimal(str(getattr(sale, 'adjustment_amount', 0) or 0))
+            adj_func = to_func(abs(adj_amt_foreign), rate) if adj_amt_foreign != Decimal('0') else Decimal('0.00')
+
+            revenue_entries = []
+            for (rev_code, cc_id), rev_foreign in revenue_groups.items():
+                if rev_foreign > Decimal('0'):
+                    rev_func = to_func(rev_foreign, rate)
+                    revenue_entries.append({
+                        'rev_code': rev_code,
+                        'cc_id': cc_id,
+                        'foreign': rev_foreign,
+                        'func': rev_func,
+                    })
+                    commercial_credit_total += rev_func
+
+            # احتساب أثر التسوية المتوقع على توازن السطور التجارية قبل الإضافة
+            expected_adj_credit = adj_func if adj_amt_foreign > Decimal('0') else Decimal('0.00')
+            expected_adj_debit = adj_func if adj_amt_foreign < Decimal('0') else Decimal('0.00')
+            imbalance = (commercial_debit_total + expected_adj_debit) - (commercial_credit_total + expected_adj_credit)
+            if imbalance != Decimal('0.00') and abs(imbalance) <= Decimal('0.05') and revenue_entries:
+                revenue_entries[0]['func'] += imbalance
 
             # دائن: سطور الإيرادات المفككة حسب كل مركز تكلفة
-            for (rev_code, cc_id), rev_amt in revenue_groups.items():
-                if rev_amt > Decimal('0'):
-                    is_srv = (rev_code == services_revenue_account.code)
+            for rev_item in revenue_entries:
+                if rev_item['func'] > Decimal('0'):
+                    is_srv = (rev_item['rev_code'] == services_revenue_account.code)
                     desc_type = 'مبيعات خدمات' if is_srv else 'مبيعات منتجات'
                     lines.append(
                         JournalEntryLineData(
-                            account_code=rev_code,
+                            account_code=rev_item['rev_code'],
                             debit=Decimal('0'),
-                            credit=rev_amt,
+                            credit=rev_item['func'],
                             description=f'{desc_type} - فاتورة {sale.number}{cust_suffix}',
-                            cost_center=str(cc_id) if cc_id else None
+                            cost_center=str(rev_item['cc_id']) if rev_item['cc_id'] else None,
+                            **fx_kw(curr_code, rate, is_foreign, foreign_credit=rev_item['foreign'])
                         )
                     )
             
@@ -964,15 +1032,17 @@ class SaleService:
                         lines.append(JournalEntryLineData(
                             account_code=adj_account.code,
                             debit=Decimal('0'),
-                            credit=sale.adjustment_amount,
-                            description=f'{sale.adjustment_name or "تسوية مضافة"} - فاتورة {sale.number}{cust_suffix}'
+                            credit=adj_func,
+                            description=f'{sale.adjustment_name or "تسوية مضافة"} - فاتورة {sale.number}{cust_suffix}',
+                            **fx_kw(curr_code, rate, is_foreign, foreign_credit=abs(adj_amt_foreign))
                         ))
                     else:
                         lines.append(JournalEntryLineData(
                             account_code=adj_account.code,
-                            debit=abs(sale.adjustment_amount),
+                            debit=adj_func,
                             credit=Decimal('0'),
-                            description=f'{sale.adjustment_name or "تسوية مخصومة"} - فاتورة {sale.number}{cust_suffix}'
+                            description=f'{sale.adjustment_name or "تسوية مخصومة"} - فاتورة {sale.number}{cust_suffix}',
+                            **fx_kw(curr_code, rate, is_foreign, foreign_debit=abs(adj_amt_foreign))
                         ))
 
             # حماية Double-COGS Guard: مدين ودائن قيد التكلفة فقط إذا لم تكن البضاعة مسلمة مسبقاً بإذن تسليم
@@ -1068,7 +1138,9 @@ class SaleService:
                     document_number=sale.number,
                     notes=f'مبيعات - فاتورة رقم {sale.number}',
                     movement_date=sale.date,
-                    warehouse_id=wh_id if wh_id else None
+                    warehouse_id=wh_id if wh_id else None,
+                    skip_accounting=True,
+                    existing_journal_entry=getattr(sale, 'journal_entry', None),
                 )
                 
                 logger.info(f"✅ تم إنشاء حركة مخزون: {movement.id} للبند: {item.product.name}")
@@ -1471,8 +1543,17 @@ class SaleService:
                 physical_ratio = Decimal('1')
                 service_ratio = Decimal('0')
                 
-            physical_return_total = (sale_return.total * physical_ratio).quantize(Decimal('0.01'))
-            service_return_total = (sale_return.total - physical_return_total).quantize(Decimal('0.01'))
+            from financial.services.accounting_integration_service import AccountingIntegrationService
+            curr_code, rate, is_foreign = AccountingIntegrationService._get_document_currency_context(sale)
+            to_func = AccountingIntegrationService._to_functional
+            fx_kw = AccountingIntegrationService._fx_line_kwargs
+
+            return_total_foreign = Decimal(str(sale_return.total or 0))
+            return_total_func = to_func(return_total_foreign, rate)
+            physical_return_total = (return_total_foreign * physical_ratio).quantize(Decimal('0.01'))
+            service_return_total = (return_total_foreign - physical_return_total).quantize(Decimal('0.01'))
+            physical_return_func = (return_total_func * physical_ratio).quantize(Decimal('0.01'))
+            service_return_func = (return_total_func - physical_return_func).quantize(Decimal('0.01'))
             
             # إعداد بيانات القيد باستخدام JournalEntryLineData
             lines = []
@@ -1480,18 +1561,19 @@ class SaleService:
             sales_rev_code = AccountRoleRegistry.get_account_code("SALES_REVENUE_ACCOUNT")
 
             # مدين: إيرادات المبيعات (عكس) للرصيد المادي
-            if physical_return_total > 0:
+            if physical_return_func > 0:
                 lines.append(
                     JournalEntryLineData(
                         account_code=sales_rev_code,
-                        debit=physical_return_total,
+                        debit=physical_return_func,
                         credit=Decimal('0'),
-                        description=f'عكس مبيعات منتجات - مرتجع {sale_return.number}'
+                        description=f'عكس مبيعات منتجات - مرتجع {sale_return.number}',
+                        **fx_kw(curr_code, rate, is_foreign, foreign_debit=physical_return_total)
                     )
                 )
 
             # مدين: إيرادات الخدمات (عكس) للرصيد الخدمي
-            if service_return_total > 0:
+            if service_return_func > 0:
                 try:
                     services_revenue_account_code = ChartOfAccounts.objects.get(code='40200', is_active=True).code
                 except ChartOfAccounts.DoesNotExist:
@@ -1500,9 +1582,10 @@ class SaleService:
                 lines.append(
                     JournalEntryLineData(
                         account_code=services_revenue_account_code,
-                        debit=service_return_total,
+                        debit=service_return_func,
                         credit=Decimal('0'),
-                        description=f'عكس مبيعات خدمات - مرتجع {sale_return.number}'
+                        description=f'عكس مبيعات خدمات - مرتجع {sale_return.number}',
+                        **fx_kw(curr_code, rate, is_foreign, foreign_debit=service_return_total)
                     )
                 )
 
@@ -1511,8 +1594,9 @@ class SaleService:
                 JournalEntryLineData(
                     account_code=credit_account_code,
                     debit=Decimal('0'),
-                    credit=sale_return.total,
-                    description=f'مرتجع - فاتورة {sale.number}'
+                    credit=return_total_func,
+                    description=f'مرتجع - فاتورة {sale.number}',
+                    **fx_kw(curr_code, rate, is_foreign, foreign_credit=return_total_foreign)
                 )
             )
 
@@ -1591,7 +1675,9 @@ class SaleService:
                     document_number=None,
                     notes=f'مرتجع مبيعات - فاتورة {sale_return.sale.number}',
                     movement_date=sale_return.date,
-                    warehouse_id=target_wh_id
+                    warehouse_id=target_wh_id,
+                    skip_accounting=True,
+                    existing_journal_entry=getattr(sale_return, 'journal_entry', None),
                 )
                 
                 logger.info(f"✅ تم إنشاء حركة مخزون (إرجاع): {movement.id}")
@@ -1886,6 +1972,7 @@ class SaleService:
             )
 
         # 1. عكس حركات المخزون (إرجاع البضاعة للمخزن)
+        void_mv_ids = []
         movement_service = MovementService()
         for item in locked_sale.items.select_related('product').all():
             if not item.product or getattr(item.product, 'is_service', False):
@@ -1903,7 +1990,7 @@ class SaleService:
                     else Decimal('0.01')
                 )
             )
-            movement_service.process_movement(
+            void_mv = movement_service.process_movement(
                 product_id=item.product_id,
                 quantity_change=item.quantity,
                 movement_type='in',
@@ -1915,16 +2002,21 @@ class SaleService:
                 notes=f"إلغاء فاتورة مبيعات رقم {locked_sale.number} - السبب: {reason_clean}",
                 movement_date=locked_sale.date,
                 warehouse_id=wh_id,
+                skip_accounting=True,
             )
+            void_mv_ids.append(void_mv.id)
 
         # 2. عكس القيد المحاسبي
         if locked_sale.journal_entry_id:
-            LedgerCoreService.reverse_entry(
+            rev_entry = LedgerCoreService.reverse_entry(
                 entry_id=locked_sale.journal_entry_id,
                 user=user,
                 reversal_reason=f"إلغاء فاتورة مبيعات {locked_sale.number}: {reason_clean}",
                 reversal_date=locked_sale.date,
             )
+            if rev_entry and void_mv_ids:
+                from product.models import StockMovement
+                StockMovement.objects.filter(id__in=void_mv_ids).update(journal_entry=rev_entry)
 
         # 3. إغلاق حركة الأستاذ المساعد وعكس رصيد العميل
         if locked_sale.customer_id:

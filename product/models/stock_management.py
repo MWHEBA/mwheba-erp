@@ -102,10 +102,10 @@ class Stock(models.Model):
     )
     average_cost = models.DecimalField(
         _("متوسط التكلفة"), 
-        max_digits=12, 
-        decimal_places=2, 
-        default=Decimal("0.00"),
-        validators=[MinValueValidator(Decimal("0.00"))]
+        max_digits=14, 
+        decimal_places=4, 
+        default=Decimal("0.0000"),
+        validators=[MinValueValidator(Decimal("0.0000"))]
     )
     last_movement_date = models.DateTimeField(
         _("تاريخ آخر حركة"), 
@@ -326,8 +326,8 @@ class StockMovement(models.Model):
     )
     unit_cost = models.DecimalField(
         _("تكلفة الوحدة"),
-        max_digits=10,
-        decimal_places=2,
+        max_digits=14,
+        decimal_places=4,
         default=0,
         help_text=_("تكلفة الوحدة الواحدة للحركة")
     )

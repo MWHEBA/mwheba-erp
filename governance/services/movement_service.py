@@ -93,7 +93,9 @@ class MovementService:
         document_number: Optional[str] = None,
         notes: str = '',
         movement_date: Optional[datetime] = None,
-        warehouse_id: Optional[int] = None
+        warehouse_id: Optional[int] = None,
+        skip_accounting: bool = False,
+        existing_journal_entry: Optional[Any] = None,
     ) -> StockMovement:
         """
         Process stock movement with full validation and thread-safety.
@@ -176,7 +178,9 @@ class MovementService:
                     document_number=document_number,
                     notes=notes,
                     movement_date=movement_date,
-                    warehouse_id=warehouse_id
+                    warehouse_id=warehouse_id,
+                    skip_accounting=skip_accounting,
+                    existing_journal_entry=existing_journal_entry,
                 )
                 
                 # Update idempotency record with result
@@ -254,7 +258,9 @@ class MovementService:
         document_number: Optional[str],
         notes: str,
         movement_date: Optional[datetime],
-        warehouse_id: Optional[int] = None
+        warehouse_id: Optional[int] = None,
+        skip_accounting: bool = False,
+        existing_journal_entry: Optional[Any] = None,
     ) -> StockMovement:
         """
         Process stock movement within atomic transaction with proper locking.
@@ -338,49 +344,67 @@ class MovementService:
             stock_movement._skip_update = True
             stock_movement.save()
             
-            # Update Stock record
+            # Update Stock record (weighted average cost for inbound movements before overwriting quantity)
+            if movement_type == 'in' and unit_cost is not None and Decimal(str(unit_cost)) > Decimal('0'):
+                in_qty = abs(Decimal(str(quantity_change)))
+                in_cost = Decimal(str(unit_cost))
+                if current_stock > Decimal('0') and new_stock_level > Decimal('0'):
+                    prev_avg = Decimal(str(stock_record.average_cost or 0))
+                    stock_record.average_cost = (
+                        ((current_stock * prev_avg) + (in_qty * in_cost)) / new_stock_level
+                    ).quantize(Decimal('0.0001'))
+                else:
+                    stock_record.average_cost = in_cost.quantize(Decimal('0.0001'))
             stock_record.quantity = new_stock_level
             stock_record.last_movement_date = movement_date
             stock_record.last_movement_service = 'MovementService'
             stock_record.mark_as_service_approved()
             stock_record.save()
             
-            # Create corresponding journal entry through AccountingGateway
-            # This MUST happen within the same transaction to ensure atomicity (Requirement 2.4)
-            journal_entry = None
-            try:
-                journal_entry = self._create_accounting_entry(stock_movement, user)
-                stock_movement.journal_entry = journal_entry
+            # Link existing parent journal entry or create corresponding journal entry through AccountingGateway
+            # Commercial documents that post their own GL entries pass existing_journal_entry or skip_accounting=True
+            # to prevent double-posting Inventory/COGS/Supplier balances.
+            if existing_journal_entry is not None:
+                stock_movement.journal_entry = existing_journal_entry
                 stock_movement.save(update_fields=['journal_entry'])
-                
-                logger.info(f"Journal entry created for stock movement: {journal_entry.number}")
-                
-            except Exception as e:
-                logger.error(f"Failed to create journal entry for stock movement {stock_movement.id}: {str(e)}")
-                # For critical stock-accounting integration, we should fail the entire operation
-                # if journal entry creation fails (Requirement 2.7)
-                self.quarantine_service.quarantine_data(
-                    model_name='StockMovement',
-                    object_id=stock_movement.id,
-                    corruption_type='missing_journal_entry',
-                    reason=f"Failed to create journal entry: {str(e)}",
-                    original_data={
-                        'stock_movement_id': stock_movement.id,
-                        'product_id': product_id,
-                        'quantity_change': str(quantity_change),
-                        'error': str(e)
-                    },
-                    user=user
-                )
-                # Re-raise the exception to fail the entire transaction
-                raise GovValidationError(
-                message=f"Failed to create journal entry for stock movement: {str(e)}",
-                context={
-                        'stock_movement_id': stock_movement.id,
-                        'product_id': product_id,
-                        'error': str(e)
-                    }
-                )
+                logger.info(f"Linked existing journal entry {existing_journal_entry.number} to stock movement {stock_movement.id}")
+            elif skip_accounting:
+                logger.info(f"Skipped duplicate stock accounting entry for movement {stock_movement.id} (handled by parent document)")
+            else:
+                journal_entry = None
+                try:
+                    journal_entry = self._create_accounting_entry(stock_movement, user)
+                    stock_movement.journal_entry = journal_entry
+                    stock_movement.save(update_fields=['journal_entry'])
+                    
+                    logger.info(f"Journal entry created for stock movement: {journal_entry.number}")
+                    
+                except Exception as e:
+                    logger.error(f"Failed to create journal entry for stock movement {stock_movement.id}: {str(e)}")
+                    # For critical stock-accounting integration, we should fail the entire operation
+                    # if journal entry creation fails (Requirement 2.7)
+                    self.quarantine_service.quarantine_data(
+                        model_name='StockMovement',
+                        object_id=stock_movement.id,
+                        corruption_type='missing_journal_entry',
+                        reason=f"Failed to create journal entry: {str(e)}",
+                        original_data={
+                            'stock_movement_id': stock_movement.id,
+                            'product_id': product_id,
+                            'quantity_change': str(quantity_change),
+                            'error': str(e)
+                        },
+                        user=user
+                    )
+                    # Re-raise the exception to fail the entire transaction
+                    raise GovValidationError(
+                    message=f"Failed to create journal entry for stock movement: {str(e)}",
+                    context={
+                            'stock_movement_id': stock_movement.id,
+                            'product_id': product_id,
+                            'error': str(e)
+                        }
+                    )
             
             return stock_movement
     

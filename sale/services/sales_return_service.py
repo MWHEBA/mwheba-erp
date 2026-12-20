@@ -207,6 +207,7 @@ class SalesReturnService:
                 ret_header.save()
 
             total_restored_cogs = Decimal("0.00")
+            good_mv_ids = []
             correlation_id = uuid.uuid4()
 
             for item in ret_header.items.all():
@@ -227,7 +228,7 @@ class SalesReturnService:
 
                     # 1. Restore Physical Stock for GOOD Items via MovementService
                     if insp.good_qty > Decimal("0.00"):
-                        MovementService().process_movement(
+                        good_mv = MovementService().process_movement(
                             product_id=item.product.id,
                             quantity_change=insp.good_qty,
                             movement_type="in",
@@ -237,11 +238,13 @@ class SalesReturnService:
                             unit_cost=unit_cost,
                             document_number=f"RET-IN-{ret_header.return_number}",
                             notes=f"Stock restored from Sales Return #{ret_header.return_number}",
-                            warehouse_id=ret_header.warehouse.id
+                            warehouse_id=ret_header.warehouse.id,
+                            skip_accounting=True,
                         )
+                        good_mv_ids.append(good_mv.id)
                         total_restored_cogs += (insp.good_qty * unit_cost).quantize(Decimal("0.01"))
 
-                    # 2. Route DAMAGED Items to Quarantine Warehouse
+                    # 2. Route DAMAGED Items to Quarantine Warehouse (skip bogus supplier credit)
                     if insp.damaged_qty > Decimal("0.00"):
                         quarantine_wh, _ = Warehouse.objects.get_or_create(
                             code="WH-QUARANTINE",
@@ -257,7 +260,8 @@ class SalesReturnService:
                             unit_cost=unit_cost,
                             document_number=f"RET-DAMAGED-{ret_header.return_number}",
                             notes=f"Damaged stock routed to quarantine from Sales Return #{ret_header.return_number}",
-                            warehouse_id=quarantine_wh.id
+                            warehouse_id=quarantine_wh.id,
+                            skip_accounting=True,
                         )
 
             # 3. Post COGS GL Reversal Entry via AccountingGateway
@@ -278,6 +282,9 @@ class SalesReturnService:
                     user=user
                 )
                 journal_entry = create_return_cogs_reversal_entry(command)
+                if journal_entry and good_mv_ids:
+                    from product.models import StockMovement
+                    StockMovement.objects.filter(id__in=good_mv_ids).update(journal_entry=journal_entry)
 
             old_stat = ret_header.status
             ret_header.status = "PROCESSED"

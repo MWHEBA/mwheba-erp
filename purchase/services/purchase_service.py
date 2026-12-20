@@ -44,16 +44,48 @@ class PurchaseService:
             Exception: في حالة فشل أي عملية
         """
         try:
-            # 1. إنشاء الفاتورة
+            # 1. تجهيز العملة وسعر الصرف
+            currency_id = data.get('currency_id') or data.get('currency')
+            currency_obj = None
+            if currency_id:
+                from financial.models import Currency
+                if isinstance(currency_id, Currency):
+                    currency_obj = currency_id
+                elif str(currency_id).isdigit():
+                    currency_obj = Currency.objects.filter(id=int(currency_id)).first()
+                else:
+                    currency_obj = Currency.objects.filter(code=str(currency_id).upper()).first()
+
+            from financial.services.exchange_rate_service import ExchangeRateService
+            if not currency_obj:
+                func_curr = ExchangeRateService.get_functional_currency()
+                if hasattr(func_curr, 'pk'):
+                    currency_obj = func_curr
+
+            raw_rate = data.get('exchange_rate')
+            if raw_rate is not None and Decimal(str(raw_rate)) > Decimal('0'):
+                sys_rate = Decimal(str(raw_rate)).quantize(Decimal('0.000001'))
+            elif currency_obj and not getattr(currency_obj, 'is_functional', True):
+                sys_rate = Decimal(str(ExchangeRateService.get_exchange_rate(currency_obj, date=data.get('date')) or 1.0)).quantize(Decimal('0.000001'))
+            else:
+                sys_rate = Decimal('1.000000')
+
+            if currency_obj and getattr(currency_obj, 'is_functional', True):
+                sys_rate = Decimal('1.000000')
+
+            # إنشاء الفاتورة
             purchase = Purchase.objects.create(
                 date=data.get('date', timezone.localdate()),
                 supplier_id=data['supplier_id'],
                 warehouse_id=data.get('warehouse_id'),
+                currency=currency_obj,
+                exchange_rate=sys_rate,
                 payment_method=data.get('payment_method', 'credit'),
                 subtotal=Decimal('0'),
                 discount=Decimal(data.get('discount', 0)),
                 tax=Decimal(data.get('tax', 0)),
                 total=Decimal('0'),
+                vat_active=data.get('vat_active', False),
                 wht_active=data.get('wht_active', False),
                 wht_rate=Decimal(str(data.get('wht_rate', 1.00))),
                 wht_amount=Decimal(str(data.get('wht_amount', 0))),
@@ -139,14 +171,36 @@ class PurchaseService:
     @staticmethod
     def _calculate_totals(purchase):
         """
-        حساب إجماليات الفاتورة
+        حساب إجماليات الفاتورة وتوحيد معادلة ضريبة الخصم من المنبع (WHT) والمعادل الوظيفي
         """
         items = purchase.items.all()
-        subtotal = sum(item.total for item in items)
-        
+        subtotal = sum((item.total for item in items), Decimal('0.00'))
+
+        net_base = max(Decimal('0.00'), subtotal - Decimal(str(purchase.discount or 0)))
+        tax_amt = Decimal(str(purchase.tax or 0))
+        if getattr(purchase, 'wht_active', False):
+            wht_amt = Decimal(str(purchase.wht_amount or 0))
+            wht_rate = Decimal(str(purchase.wht_rate or 0))
+            if wht_amt == Decimal('0.00') and wht_rate > Decimal('0.00'):
+                wht_amt = (net_base * wht_rate / Decimal('100.00')).quantize(Decimal('0.01'))
+                purchase.wht_amount = wht_amt
+        else:
+            wht_amt = Decimal('0.00')
+
+        gross_total = net_base + tax_amt
         purchase.subtotal = subtotal
-        purchase.total = subtotal - purchase.discount + purchase.tax
-        purchase.save(update_fields=['subtotal', 'total'])
+        purchase.total = max(Decimal('0.00'), gross_total - wht_amt)
+
+        from financial.services.accounting_integration_service import AccountingIntegrationService
+        _, rate, is_foreign = AccountingIntegrationService._get_document_currency_context(purchase)
+        if is_foreign:
+            purchase.total_foreign = purchase.total
+            purchase.total_functional = AccountingIntegrationService._to_functional(purchase.total, rate)
+        else:
+            purchase.total_foreign = Decimal('0.00')
+            purchase.total_functional = purchase.total
+
+        purchase.save(update_fields=['subtotal', 'wht_amount', 'total', 'total_foreign', 'total_functional'])
         
         logger.info(f"✅ تم حساب إجماليات الفاتورة: {purchase.number} - الإجمالي: {purchase.total}")
 
@@ -181,10 +235,20 @@ class PurchaseService:
         """
         try:
             movement_service = MovementService()
+            created_movements = []
+            from financial.services.accounting_integration_service import AccountingIntegrationService
+            _, rate, _ = AccountingIntegrationService._get_document_currency_context(purchase)
             
             for item in purchase.items.all():
                 if getattr(item.product, 'is_service', False):
                     continue
+                if item.unit_price and item.unit_price > 0:
+                    unit_cost_func = (Decimal(str(item.unit_price)) * rate).quantize(Decimal('0.0001'))
+                elif item.product and item.product.cost_price and item.product.cost_price > 0:
+                    unit_cost_func = Decimal(str(item.product.cost_price)).quantize(Decimal('0.0001'))
+                else:
+                    unit_cost_func = Decimal('0.01')
+
                 # إنشاء الحركة عبر MovementService (مع الحوكمة الكاملة)
                 movement = movement_service.process_movement(
                     product_id=item.product.id,
@@ -193,14 +257,19 @@ class PurchaseService:
                     source_reference=f"PURCHASE-{purchase.number}-ITEM-{item.id}",
                     idempotency_key=f'purchase_{purchase.id}_item_{item.id}_movement',
                     user=user,
-                    unit_cost=item.unit_price if (item.unit_price and item.unit_price > 0) else (item.product.cost_price if (item.product and item.product.cost_price and item.product.cost_price > 0) else Decimal('0.01')),
+                    unit_cost=unit_cost_func,
                     document_number=purchase.number,
                     notes=f'مشتريات - فاتورة رقم {purchase.number}',
                     movement_date=purchase.date,
-                    warehouse_id=purchase.warehouse_id if purchase.warehouse_id else None
+                    warehouse_id=purchase.warehouse_id if purchase.warehouse_id else None,
+                    skip_accounting=True,
+                    existing_journal_entry=getattr(purchase, 'journal_entry', None),
                 )
+                created_movements.append(movement)
                 
                 logger.info(f"✅ تم إنشاء حركة مخزون: {movement.id} للبند: {item.product.name}")
+
+            return created_movements
                 
         except Exception as e:
             logger.error(f"❌ خطأ في إنشاء حركات المخزون للفاتورة {purchase.number}: {str(e)}")
@@ -503,16 +572,28 @@ class PurchaseService:
         """
         try:
             purchase = purchase_return.purchase
-            
+            from financial.services.role_registry import AccountRoleRegistry
+            from financial.models import ChartOfAccounts
+
+            def _resolve_acc(role_name, fallback_codes):
+                try:
+                    code = AccountRoleRegistry.resolve_role_code(role_name)
+                    if code and ChartOfAccounts.objects.filter(code=code, is_active=True).exists():
+                        return code
+                except Exception:
+                    pass
+                acc = ChartOfAccounts.objects.filter(code__in=fallback_codes, is_active=True).first()
+                return acc.code if acc else fallback_codes[0]
+
             # تحديد حساب المدين حسب طريقة الدفع الأصلية
             payment_method = purchase.payment_method
-            
+
             if payment_method == 'cash' or payment_method == '10100':
-                debit_account_code = '10100'
+                debit_account_code = _resolve_acc('DEFAULT_CASH_DRAWER', ['11110', '10100'])
             elif payment_method == 'bank_transfer' or payment_method == '10200':
-                debit_account_code = '10200'
-            elif payment_method and payment_method.isdigit():
-                debit_account_code = payment_method
+                debit_account_code = _resolve_acc('DEFAULT_BANK_ACCOUNT', ['11160001', '10200'])
+            elif payment_method and str(payment_method).isdigit():
+                debit_account_code = str(payment_method)
             else:
                 # حساب المورد
                 if not purchase.supplier.financial_account:
@@ -523,23 +604,25 @@ class PurchaseService:
                         purchase.supplier.refresh_from_db()
                     except Exception as e:
                         logger.warning(f"فشل إنشاء حساب مالي للمورد {purchase.supplier.name}: {str(e)}")
-                
+
                 if purchase.supplier.financial_account:
                     debit_account_code = purchase.supplier.financial_account.code
                 else:
-                    debit_account_code = '20100'  # حساب الموردين الرئيسي
+                    debit_account_code = _resolve_acc('AP_CONTROL_ACCOUNT', ['21110', '20100'])
                     logger.warning(f"استخدام حساب الموردين الرئيسي للمورد {purchase.supplier.name}")
-            
+
             # تحديد حساب الدائن حسب نوع الفاتورة
             if purchase.is_service:
                 # للخدمات: استخدام حساب المصروفات
-                if purchase.financial_category and purchase.financial_category.expense_account:
+                if purchase.financial_category and getattr(purchase.financial_category, 'default_expense_account', None):
+                    credit_account_code = purchase.financial_category.default_expense_account.code
+                elif purchase.financial_category and getattr(purchase.financial_category, 'expense_account', None):
                     credit_account_code = purchase.financial_category.expense_account.code
                 else:
-                    credit_account_code = '50200'  # مصروفات عامة
+                    credit_account_code = _resolve_acc('COGS_EXPENSE', ['51100', '50200'])
             else:
                 # للمنتجات: حساب المخزون
-                credit_account_code = '10400'
+                credit_account_code = _resolve_acc('INVENTORY_GENERAL', ['11310', '10400'])
             
             raw_rate = getattr(purchase, 'exchange_rate', Decimal('1.000000')) or Decimal('1.000000')
             inv_rate = Decimal(str(raw_rate))
@@ -601,8 +684,11 @@ class PurchaseService:
         """
         try:
             movement_service = MovementService()
+            from financial.services.accounting_integration_service import AccountingIntegrationService
+            _, rate, _ = AccountingIntegrationService._get_document_currency_context(purchase_return.purchase)
             
             for item in purchase_return.items.all():
+                unit_cost_func = (Decimal(str(item.unit_price or 0)) * rate).quantize(Decimal('0.0001'))
                 # إنشاء الحركة عبر MovementService (مع الحوكمة الكاملة)
                 movement = movement_service.process_movement(
                     product_id=item.product.id,
@@ -611,11 +697,13 @@ class PurchaseService:
                     source_reference=f"RETURN-{purchase_return.number}-ITEM-{item.id}",
                     idempotency_key=f'purchase_return_{purchase_return.id}_item_{item.id}_movement',
                     user=user,
-                    unit_cost=item.unit_price,
+                    unit_cost=unit_cost_func,
                     document_number=purchase_return.number,
                     notes=f'مرتجع مشتريات - فاتورة {purchase_return.purchase.number}',
                     movement_date=purchase_return.date,
-                    warehouse_id=purchase_return.purchase.warehouse_id if purchase_return.purchase.warehouse_id else None
+                    warehouse_id=purchase_return.purchase.warehouse_id if purchase_return.purchase.warehouse_id else None,
+                    skip_accounting=True,
+                    existing_journal_entry=getattr(purchase_return, 'journal_entry', None),
                 )
                 
                 logger.info(f"✅ تم إنشاء حركة مخزون (إرجاع): {movement.id}")
@@ -766,19 +854,22 @@ class PurchaseService:
                 items_to_reverse.append((item, wh_id))
 
         # 1. عكس حركات المخزون
+        void_mv_ids = []
         if items_to_reverse:
+            from financial.services.accounting_integration_service import AccountingIntegrationService
+            _, rate, _ = AccountingIntegrationService._get_document_currency_context(locked_purchase)
             movement_service = MovementService()
             for item, wh_id in items_to_reverse:
                 unit_cost = (
-                    item.unit_price
+                    (Decimal(str(item.unit_price)) * rate).quantize(Decimal('0.0001'))
                     if (item.unit_price and item.unit_price > 0)
                     else (
-                        item.product.cost_price
+                        Decimal(str(item.product.cost_price)).quantize(Decimal('0.0001'))
                         if (item.product and item.product.cost_price and item.product.cost_price > 0)
                         else Decimal('0.01')
                     )
                 )
-                movement_service.process_movement(
+                void_mv = movement_service.process_movement(
                     product_id=item.product_id,
                     quantity_change=-item.quantity,
                     movement_type='out',
@@ -790,16 +881,21 @@ class PurchaseService:
                     notes=f"إلغاء فاتورة مشتريات رقم {locked_purchase.number} - السبب: {reason_clean}",
                     movement_date=locked_purchase.date,
                     warehouse_id=wh_id,
+                    skip_accounting=True,
                 )
+                void_mv_ids.append(void_mv.id)
 
         # 2. عكس القيد المحاسبي
         if locked_purchase.journal_entry_id:
-            LedgerCoreService.reverse_entry(
+            rev_entry = LedgerCoreService.reverse_entry(
                 entry_id=locked_purchase.journal_entry_id,
                 user=user,
                 reversal_reason=f"إلغاء فاتورة مشتريات {locked_purchase.number}: {reason_clean}",
                 reversal_date=locked_purchase.date,
             )
+            if rev_entry and void_mv_ids:
+                from product.models import StockMovement
+                StockMovement.objects.filter(id__in=void_mv_ids).update(journal_entry=rev_entry)
 
         # 3. إغلاق حركة الأستاذ المساعد وعكس رصيد المورد
         if locked_purchase.supplier_id:

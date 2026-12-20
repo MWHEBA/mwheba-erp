@@ -313,6 +313,7 @@ class SalesService:
 
             total_cogs_value = Decimal("0.00")
 
+            dn_mv_ids = []
             for item in items_data:
                 so_item = SalesOrderItem.objects.select_for_update().get(pk=item["so_item_id"])
                 deliv_qty = Decimal(str(item["delivered_qty"]))
@@ -320,7 +321,7 @@ class SalesService:
                 if deliv_qty > (so_item.ordered_qty - so_item.delivered_qty):
                     raise FinancialCoreError(f"Delivered qty {deliv_qty} exceeds remaining qty on SO item #{so_item.id}.")
 
-                # Route movement through MovementService instance
+                # Route movement through MovementService instance (COGS GL entry posted below)
                 stock_mvmt = MovementService().process_movement(
                     product_id=so_item.product.id,
                     quantity_change=-deliv_qty,
@@ -329,8 +330,10 @@ class SalesService:
                     idempotency_key=f"DN-STK-{dn.id}-{so_item.id}",
                     user=user,
                     unit_cost=so_item.product.cost_price,
-                    warehouse_id=so.warehouse.id
+                    warehouse_id=so.warehouse.id,
+                    skip_accounting=True,
                 )
+                dn_mv_ids.append(stock_mvmt.id)
 
                 item_cogs = (deliv_qty * stock_mvmt.unit_cost).quantize(Decimal("0.01"))
                 total_cogs_value += item_cogs
@@ -389,6 +392,9 @@ class SalesService:
 
             dn.journal_entry = journal_entry
             dn.save()
+            if dn_mv_ids and journal_entry:
+                from product.models import StockMovement
+                StockMovement.objects.filter(id__in=dn_mv_ids).update(journal_entry=journal_entry)
 
             # Consume Inventory Reservation (FIN-SAL-003)
             from product.services.inventory_reservation_service import InventoryReservationService
@@ -751,8 +757,9 @@ class SalesService:
                     raise FinancialCoreError(f"لا يمكن إلغاء إذن التسليم رقم {dn.delivery_number} لوجود فواتير مبيعات مرتبطة بالبند {dn_item.so_item.product.name}.")
 
             # 1. Reverse Stock Movement via MovementService
+            cancel_mv_ids = []
             for dn_item in dn.items.all():
-                MovementService().process_movement(
+                cancel_mv = MovementService().process_movement(
                     product_id=dn_item.so_item.product.id,
                     quantity_change=dn_item.delivered_qty,
                     movement_type="in",
@@ -760,8 +767,10 @@ class SalesService:
                     idempotency_key=f"CANCEL-DN-STK-{dn.id}-{dn_item.id}",
                     user=user,
                     unit_cost=dn_item.unit_cost,
-                    warehouse_id=dn.warehouse.id
+                    warehouse_id=dn.warehouse.id,
+                    skip_accounting=True,
                 )
+                cancel_mv_ids.append(cancel_mv.id)
                 dn_item.so_item.delivered_qty -= dn_item.delivered_qty
                 dn_item.so_item.save(update_fields=["delivered_qty"])
 
@@ -769,11 +778,14 @@ class SalesService:
             if dn.journal_entry:
                 from financial.services.ledger_core_service import LedgerCoreService
                 try:
-                    LedgerCoreService.reverse_entry(
+                    rev_entry = LedgerCoreService.reverse_entry(
                         entry_id=dn.journal_entry.id,
                         user=user,
                         reversal_reason=reason or f"إلغاء إذن تسليم رقم {dn.delivery_number}"
                     )
+                    if rev_entry and cancel_mv_ids:
+                        from product.models import StockMovement
+                        StockMovement.objects.filter(id__in=cancel_mv_ids).update(journal_entry=rev_entry)
                 except Exception as e:
                     logger.warning(f"Could not reverse COGS entry #{dn.journal_entry.id}: {e}")
 

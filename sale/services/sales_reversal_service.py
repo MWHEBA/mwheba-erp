@@ -248,6 +248,8 @@ class SalesReversalService:
             journal_entry = create_credit_note_posting(command)
 
             # 2. Post AR Subledger Balance Reduction via CustomerSubledgerService
+            cn_rate = Decimal(str(cn.exchange_rate or "1.000000"))
+            cn_func_amount = (Decimal(str(cn.total_amount or 0)) * cn_rate).quantize(Decimal("0.01"))
             subledger_entry = CustomerSubledgerService.register_open_item_transaction(
                 customer=cn.customer,
                 transaction_type="CREDIT_NOTE",
@@ -257,7 +259,7 @@ class SalesReversalService:
                 currency=cn.currency,
                 foreign_amount=cn.total_amount,
                 exchange_rate=cn.exchange_rate,
-                functional_amount=cn.total_amount,
+                functional_amount=cn_func_amount,
                 journal_entry=journal_entry
             )
 

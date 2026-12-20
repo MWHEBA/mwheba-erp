@@ -54,7 +54,16 @@ class GRNReversalService:
 
             movement_service = MovementService()
             total_reversed_cost = Decimal("0.00")
+            total_reversed_foreign = Decimal("0.00")
             lines_data = []
+            rev_mv_ids = []
+
+            from financial.services.accounting_integration_service import AccountingIntegrationService
+            grn_doc = grn if getattr(grn, "currency", None) else (grn.purchase_order or grn)
+            grn_curr, grn_rate, grn_is_foreign = AccountingIntegrationService._get_document_currency_context(grn_doc)
+            if getattr(grn, "exchange_rate", None) and Decimal(str(grn.exchange_rate)) > Decimal("0") and grn_is_foreign:
+                grn_rate = Decimal(str(grn.exchange_rate)).quantize(Decimal("0.000001"))
+            fx_kw = AccountingIntegrationService._fx_line_kwargs
 
             # 3. عكس حركات المخزون وتجميع قيود الأستاذ المالي
             for item in grn.items.select_related("product", "po_item").all():
@@ -63,7 +72,9 @@ class GRNReversalService:
                     continue
 
                 unit_price = item.unit_price
-                line_cost = (received_qty * unit_price).quantize(Decimal("0.01"))
+                unit_cost_func = (Decimal(str(unit_price)) * grn_rate).quantize(Decimal("0.0001"))
+                line_cost_foreign = (received_qty * unit_price).quantize(Decimal("0.01"))
+                line_cost = (line_cost_foreign * grn_rate).quantize(Decimal("0.01"))
 
                 # حركات المخزون العكسية
                 try:
@@ -74,9 +85,11 @@ class GRNReversalService:
                         source_reference=f"GRN-REV-{grn.id}",
                         idempotency_key=f"GRN-REV-STK-{grn.id}-{item.product.id}",
                         user=user,
-                        unit_cost=unit_price,
-                        warehouse_id=grn.warehouse.id
+                        unit_cost=unit_cost_func,
+                        warehouse_id=grn.warehouse.id,
+                        skip_accounting=True,
                     )
+                    rev_mv_ids.append(stk_movement.id)
                 except Exception as e:
                     logger.warning(f"MovementService warning on reversal accounting entry creation: {e}. Decreasing stock directly...")
                     from product.models.stock_management import Stock
@@ -93,22 +106,25 @@ class GRNReversalService:
                 inv_acc = GRNPostingService.resolve_inventory_account(item.product, grn.warehouse)
                 lines_data.append({
                     "account": inv_acc,
-                    "account_code": inv_acc.code if inv_acc else "10400",
+                    "account_code": inv_acc.code if inv_acc else "11310",
                     "debit": Decimal("0.00"),
                     "credit": line_cost,
-                    "description": f"GRN Reversal Inventory Credit: {item.product.name} ({received_qty} @ {unit_price})"
+                    "description": f"GRN Reversal Inventory Credit: {item.product.name} ({received_qty} @ {unit_price})",
+                    **fx_kw(grn_curr, grn_rate, grn_is_foreign, foreign_credit=line_cost_foreign),
                 })
 
                 total_reversed_cost += line_cost
+                total_reversed_foreign += line_cost_foreign
 
-            # 4. الطرف المدين لحساب الـ GRNI (Dr. 20150 GRNI)
+            # 4. الطرف المدين لحساب الـ GRNI
             grni_acc = GRNPostingService.resolve_grni_account()
             lines_data.append({
                 "account": grni_acc,
-                "account_code": grni_acc.code if grni_acc else "20150_GRNI",
+                "account_code": grni_acc.code if grni_acc else "21210",
                 "debit": total_reversed_cost,
                 "credit": Decimal("0.00"),
-                "description": f"GRNI Debit Reversal for GRN #{grn.grn_number}"
+                "description": f"GRNI Debit Reversal for GRN #{grn.grn_number}",
+                **fx_kw(grn_curr, grn_rate, grn_is_foreign, foreign_debit=total_reversed_foreign),
             })
 
             # 5. إنشاء وتأكيد القيد العكسي المالي
@@ -121,6 +137,9 @@ class GRNReversalService:
                 lines_data=lines_data
             )
             reversal_journal_entry = LedgerCoreService.post_entry(draft_entry.id, user=user)
+            if rev_mv_ids and reversal_journal_entry:
+                from product.models import StockMovement
+                StockMovement.objects.filter(id__in=rev_mv_ids).update(journal_entry=reversal_journal_entry)
 
             # ربط القيد الجديد بصفة قيد عكسي للقيد الأصلي
             if grn.journal_entry and hasattr(reversal_journal_entry, "reversal_of"):

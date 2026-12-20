@@ -46,6 +46,8 @@ class PartnerSubledgerService:
                     "transaction_number": sale.number,
                     "issue_date": sale.date,
                     "due_date": sale.date,
+                    "reference_type": "Sale",
+                    "journal_entry": getattr(sale, "journal_entry", None),
                     "currency": curr_code,
                     "foreign_amount": total_claim,
                     "exchange_rate": rate,
@@ -57,6 +59,12 @@ class PartnerSubledgerService:
                 }
             )
             if not is_new:
+                txn.transaction_number = sale.number
+                txn.issue_date = sale.date
+                txn.due_date = sale.date
+                txn.reference_type = "Sale"
+                if getattr(sale, "journal_entry", None):
+                    txn.journal_entry = sale.journal_entry
                 txn.currency = curr_code
                 txn.exchange_rate = rate
                 txn.foreign_amount = total_claim
@@ -118,6 +126,8 @@ class PartnerSubledgerService:
                 }
             )
             if not is_new:
+                txn.issue_date = purchase.date
+                txn.due_date = purchase.date
                 txn.currency = curr_code
                 txn.exchange_rate = rate
                 txn.foreign_amount = purchase.total

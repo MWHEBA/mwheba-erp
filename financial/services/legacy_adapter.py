@@ -138,12 +138,16 @@ class LegacyAccountingAdapter:
                 debit = Decimal(str(item.get("debit", 0)))
                 credit = Decimal(str(item.get("credit", 0)))
                 line_desc = item.get("description", description)
-                lines_for_core.append({
+                line_payload = {
                     "account": account,
                     "debit": debit,
                     "credit": credit,
-                    "description": line_desc
-                })
+                    "description": line_desc,
+                }
+                for opt_key in ("currency", "exchange_rate", "foreign_debit", "foreign_credit", "cost_center"):
+                    if opt_key in item and item[opt_key] is not None:
+                        line_payload[opt_key] = item[opt_key]
+                lines_for_core.append(line_payload)
 
             draft_entry = LedgerCoreService.create_draft_entry(
                 date=date,

@@ -106,8 +106,17 @@ class GRNPostingService:
 
             movement_service = MovementService()
             stock_movements_count = 0
+            grn_mv_ids = []
             lines_data = []
-            total_grn_cost = Decimal("0.00")
+            total_grn_cost_func = Decimal("0.00")
+            total_grn_cost_foreign = Decimal("0.00")
+
+            from financial.services.accounting_integration_service import AccountingIntegrationService
+            grn_doc = grn if getattr(grn, "currency", None) else (grn.purchase_order or grn)
+            grn_curr, grn_rate, grn_is_foreign = AccountingIntegrationService._get_document_currency_context(grn_doc)
+            if getattr(grn, "exchange_rate", None) and Decimal(str(grn.exchange_rate)) > Decimal("0") and grn_is_foreign:
+                grn_rate = Decimal(str(grn.exchange_rate)).quantize(Decimal("0.000001"))
+            fx_kw = AccountingIntegrationService._fx_line_kwargs
 
             from governance.services.accounting_gateway import AccountingGateway, JournalEntryLineData
 
@@ -118,7 +127,9 @@ class GRNPostingService:
                     continue
 
                 unit_price = item.unit_price
-                line_cost = (received_qty * unit_price).quantize(Decimal("0.01"))
+                unit_cost_func = (Decimal(str(unit_price)) * grn_rate).quantize(Decimal("0.0001"))
+                line_cost_foreign = (received_qty * unit_price).quantize(Decimal("0.01"))
+                line_cost_func = (line_cost_foreign * grn_rate).quantize(Decimal("0.01"))
 
                 # تسجيل حركة المخزن عبر الحركة الموحدة
                 try:
@@ -129,9 +140,11 @@ class GRNPostingService:
                         source_reference=f"GRN-{grn.id}",
                         idempotency_key=f"GRN-STK-{grn.id}-{item.product.id}",
                         user=user,
-                        unit_cost=unit_price,
-                        warehouse_id=grn.warehouse.id
+                        unit_cost=unit_cost_func,
+                        warehouse_id=grn.warehouse.id,
+                        skip_accounting=True,
                     )
+                    grn_mv_ids.append(stk_movement.id)
                 except Exception as e:
                     logger.warning(f"MovementService warning on accounting entry creation: {e}. Updating stock directly...")
                     from product.models.stock_management import Stock
@@ -154,21 +167,25 @@ class GRNPostingService:
                 inv_code = inv_acc.code if inv_acc else "11310"
                 lines_data.append(JournalEntryLineData(
                     account_code=str(inv_code),
-                    debit=line_cost,
+                    debit=line_cost_func,
                     credit=Decimal("0.00"),
-                    description=f"GRN Inventory Receipt: {item.product.name} ({received_qty} @ {unit_price})"
+                    description=f"GRN Inventory Receipt: {item.product.name} ({received_qty} @ {unit_price})",
+                    **fx_kw(grn_curr, grn_rate, grn_is_foreign, foreign_debit=line_cost_foreign)
                 ))
 
-                total_grn_cost += line_cost
+                total_grn_cost_func += line_cost_func
+                total_grn_cost_foreign += line_cost_foreign
 
             # 2. إضافة الطرف الدائن لحساب وسيط البضاعة GRNI (21210)
             grni_acc = cls.resolve_grni_account()
             grni_code = grni_acc.code if grni_acc else "21210"
+            total_grn_cost = total_grn_cost_func
             lines_data.append(JournalEntryLineData(
                 account_code=str(grni_code),
                 debit=Decimal("0.00"),
                 credit=total_grn_cost,
-                description=f"GRNI Credit Accrual for GRN #{grn.grn_number}"
+                description=f"GRNI Credit Accrual for GRN #{grn.grn_number}",
+                **fx_kw(grn_curr, grn_rate, grn_is_foreign, foreign_credit=total_grn_cost_foreign)
             ))
 
             # 3. إنشاء وتأكيد قيد الأستاذ المالي عبر AccountingGateway المركزية
@@ -190,11 +207,14 @@ class GRNPostingService:
                 reference=f"GRN-{grn.grn_number}"
             )
 
-            # 4. تحديث حالة إذن الاستلام
+            # 4. تحديث حالة إذن الاستلام وربط حركات المخزون بقيد الـ GRN
             old_status = grn.status
             grn.status = "POSTED"
             grn.journal_entry = journal_entry
             grn.save(update_fields=["status", "journal_entry"])
+            if grn_mv_ids and journal_entry:
+                from product.models import StockMovement
+                StockMovement.objects.filter(id__in=grn_mv_ids).update(journal_entry=journal_entry)
 
             # 5. تحديث حالة أمر الشراء المرتبط
             if grn.purchase_order:

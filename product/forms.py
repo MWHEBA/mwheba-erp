@@ -326,7 +326,9 @@ class ProductForm(forms.ModelForm):
             return Decimal('0.00')
         if cost_price is not None:
             return Decimal(str(cost_price)).quantize(Decimal('0.01'))
-        return cost_price
+        if self.instance and self.instance.pk and self.instance.cost_price is not None:
+            return self.instance.cost_price
+        return Decimal('0.00')
 
     def clean_selling_price(self):
         selling_price = self.cleaned_data.get('selling_price')

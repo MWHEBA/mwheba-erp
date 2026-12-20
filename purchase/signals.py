@@ -157,6 +157,29 @@ def update_supplier_balance_on_payment_delete(sender, instance, **kwargs):
         PartnerSubledgerService.record_purchase_bill(instance.purchase)
         instance.purchase.update_payment_status()
 
+
+@receiver(post_delete, sender=Purchase)
+def close_supplier_transaction_on_purchase_delete(sender, instance, **kwargs):
+    """
+    إغلاق حركة الأستاذ المساعد للمورد عند الحذف المباشر لفاتورة المشتريات (Safety Net)
+    """
+    if instance.supplier_id:
+        try:
+            from decimal import Decimal
+            from supplier.models import SupplierTransaction
+            SupplierTransaction.objects.filter(
+                supplier_id=instance.supplier_id,
+                transaction_type="BILL",
+                transaction_number=instance.number,
+            ).update(
+                status="CLOSED",
+                open_amount=Decimal("0.00"),
+                open_amount_functional=Decimal("0.00"),
+                open_amount_foreign=Decimal("0.00"),
+            )
+        except Exception as e:
+            logger.warning(f"Could not close SupplierTransaction on Purchase delete {instance.number}: {e}")
+
 # @receiver(post_save, sender=Purchase)
 # def update_supplier_balance_on_purchase(sender, instance, created, **kwargs):
 #     pass

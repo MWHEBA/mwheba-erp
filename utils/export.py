@@ -37,7 +37,7 @@ def export_to_excel(data, fields, headers=None, sheet_name="Sheet1"):
     """
     # إنشاء ملف Excel في الذاكرة
     output = io.BytesIO()
-    workbook = xlsxwriter.Workbook(output)
+    workbook = xlsxwriter.Workbook(output, {"remove_timezone": True})
     worksheet = workbook.add_worksheet(sheet_name)
 
     # تنسيق للعناوين
@@ -305,7 +305,7 @@ class ExcelExporter:
         self.output = BytesIO()
 
         # إنشاء كتاب عمل جديد
-        self.workbook = xlsxwriter.Workbook(self.output)
+        self.workbook = xlsxwriter.Workbook(self.output, {"remove_timezone": True})
 
         # إنشاء ورقة عمل جديدة
         self.worksheet = self.workbook.add_worksheet(self.sheet_name)
@@ -499,7 +499,7 @@ class ExcelExporter:
         self.workbook.close()
 
         # إعادة إنشاء كتاب عمل جديد بالمسار المحدد
-        workbook = xlsxwriter.Workbook(filepath)
+        workbook = xlsxwriter.Workbook(filepath, {"remove_timezone": True})
 
         # كتابة البيانات من BytesIO إلى الملف
         with open(filepath, "wb") as f:
