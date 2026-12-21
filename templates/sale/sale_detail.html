@@ -1091,6 +1091,7 @@
                                             <div>{{ payment.payment_date|date:"d-m-Y" }}</div>
                                             <small class="text-muted">{{ payment.created_at|date:"h:i A" }}</small>
                                             {% endif %}
+                                        </td>
                                         <td class="fw-bold">
                                             <div>{{ payment.amount|smart_float }} {% if sale.currency %}{{ sale.currency.symbol|default:sale.currency.code }}{% else %}{{ currency_symbol|default:'ج.م' }}{% endif %}</div>
                                             {% if payment.payment_currency and payment.payment_currency.code != sale.currency.code %}

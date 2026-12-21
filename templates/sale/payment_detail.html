@@ -464,7 +464,7 @@
                             </button>
                         </form>
                         {% elif payment.status == 'posted' %}
-                        <form method="post" action="{% url 'sale:unpost_payment' payment.id %}" class="d-inline" onsubmit="return confirm('هل تريد إلغاء ترحيل هذه الدفعة؟');">
+                        <form method="post" action="{% url 'sale:unpost_payment' payment.id %}" class="d-inline">
                             {% csrf_token %}
                             <button type="submit" class="btn btn-warning">
                                 <i class="fas fa-undo me-1"></i>إلغاء الترحيل
@@ -501,19 +501,15 @@
 {% block extra_js %}
 <script>
 $(document).ready(function() {
-    // تحسين تجربة المستخدم للأزرار
-    $('.btn').on('click', function() {
-        if ($(this).hasClass('btn-success') || $(this).hasClass('btn-warning')) {
-            const $btn = $(this);
-            const originalText = $btn.html();
-            
+    // تعطيل زر الترحيل بعد تأكيد الفورم (فورمات إلغاء الترحيل يديرها unpost-alerts.js عبر SweetAlert)
+    $('.action-buttons form').not('[action*="unpost"], .unpost-form').on('submit', function(e) {
+        if (e.isDefaultPrevented()) {
+            return;
+        }
+        const $btn = $(this).find('button[type="submit"]');
+        if ($btn.hasClass('btn-success')) {
             $btn.prop('disabled', true);
             $btn.html('<i class="fas fa-spinner fa-spin me-1"></i>جاري المعالجة...');
-            
-            setTimeout(() => {
-                $btn.prop('disabled', false);
-                $btn.html(originalText);
-            }, 2000);
         }
     });
     

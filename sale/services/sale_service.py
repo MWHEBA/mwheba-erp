@@ -1220,6 +1220,11 @@ class SaleService:
                 curr_code = getattr(pmt_curr, 'code', 'EGP')
                 pmt_curr = Currency.objects.filter(code=curr_code).first()
             
+            inv_curr_obj = sale.currency
+            inv_code = inv_curr_obj.code if (inv_curr_obj and inv_curr_obj.code) else 'EGP'
+            inv_rate = getattr(sale, 'exchange_rate', Decimal('1.000000')) or Decimal('1.000000')
+            treasury_code = fin_acc.currency_code if fin_acc else 'EGP'
+
             raw_rate = payment_data.get('payment_exchange_rate')
             if raw_rate:
                 try:
@@ -1228,12 +1233,12 @@ class SaleService:
                     pmt_rate = Decimal('1.000000')
             elif pmt_curr and not getattr(pmt_curr, 'is_functional', True):
                 pmt_rate = Decimal(str(ExchangeRateService.get_rate(pmt_curr) or 1.0))
+            elif inv_curr_obj and not getattr(inv_curr_obj, 'is_functional', True):
+                # When settling a foreign-currency invoice from a functional-currency treasury
+                # without an explicit settlement rate, use the invoice exchange rate (or current market rate)
+                pmt_rate = Decimal(str(inv_rate if inv_rate > Decimal('0') else (ExchangeRateService.get_rate(inv_curr_obj) or 1.0)))
             else:
                 pmt_rate = Decimal('1.000000')
-
-            treasury_code = fin_acc.currency_code if fin_acc else 'EGP'
-            inv_code = sale.currency.code if (sale.currency and sale.currency.code) else 'EGP'
-            inv_rate = getattr(sale, 'exchange_rate', Decimal('1.000000')) or Decimal('1.000000')
 
             settlement = ExchangeRateService.calculate_payment_settlement(
                 invoice_amount=amount,
