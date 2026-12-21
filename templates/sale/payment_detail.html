@@ -327,7 +327,7 @@
                                     {% if payment.amount_paid_currency and payment.amount_paid_currency > 0 %}
                                         {{ payment.amount_paid_currency|smart_float }} {{ payment.payment_currency.symbol|default:payment.payment_currency.code }}
                                     {% else %}
-                                        {{ payment.amount|smart_float }} {{ payment.payment_currency.symbol|default:payment.payment_currency.code }}
+                                        <span class="text-muted">غير محسوب</span>
                                     {% endif %}
                                     <small class="d-block text-muted fw-normal font-sans">(سعر الصرف: {{ payment.payment_exchange_rate|smart_float:6 }})</small>
                                 </span>

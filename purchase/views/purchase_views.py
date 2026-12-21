@@ -619,6 +619,11 @@ def purchase_create(request, supplier_id=None):
                                     'payment_method': payment_account_code,
                                     'notes': 'دفعة تلقائية كاملة - فاتورة نقدية'
                                 }
+                                if payment_account_code != 'PREPAID_BALANCE':
+                                    if request.POST.get('payment_exchange_rate'):
+                                        payment_data['payment_exchange_rate'] = request.POST.get('payment_exchange_rate')
+                                    if request.POST.get('amount_paid_currency'):
+                                        payment_data['amount_paid_currency'] = request.POST.get('amount_paid_currency')
                                 
                                 payment = PurchaseService.process_payment(
                                     purchase=purchase,

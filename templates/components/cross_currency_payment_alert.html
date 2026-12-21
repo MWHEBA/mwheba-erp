@@ -1,0 +1,153 @@
+{% comment %}
+Component: Cross-Currency Payment Alert
+تنبيه موحد للفواتير النقدية والدفعات المقدمة متقاطعة العملة (بدون gradients أو ألوان hardcoded)
+يقرأ data-currency / data-symbol / data-rate / data-is-functional من components/payment_account_select.html
+{% endcomment %}
+<input type="hidden" name="payment_exchange_rate" id="id_cash_payment_exchange_rate" value="">
+<input type="hidden" name="amount_paid_currency" id="id_cash_amount_paid_currency" value="">
+
+<div class="col-12" id="cross-currency-payment-alert" style="display: none;">
+    <div class="p-3" role="alert" style="background-color: var(--warning-soft); border: 1px solid var(--warning-color); border-radius: var(--border-radius); color: var(--gray-900);">
+        <div class="d-flex align-items-start gap-2">
+            <i class="fas fa-exchange-alt text-warning mt-1"></i>
+            <div class="small w-100">
+                <div class="fw-bold mb-1">تنبيه: اختلاف عملة الفاتورة عن عملة الحساب المالي المختار</div>
+                <div id="cross-currency-payment-alert-body"></div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script>
+(function() {
+    var directionLabel = {% if direction == 'disburse' %}'صرف من'{% else %}'تحصيل في'{% endif %};
+
+    function parseNumber(val) {
+        if (val === null || val === undefined) return 0;
+        var cleaned = String(val).replace(/,/g, '').match(/-?\d+(\.\d+)?/);
+        return cleaned ? parseFloat(cleaned[0]) : 0;
+    }
+
+    function formatNum(num, decimals) {
+        return Number(num || 0).toLocaleString('en-US', {
+            minimumFractionDigits: decimals,
+            maximumFractionDigits: decimals
+        });
+    }
+
+    function updateCrossCurrencyAlert() {
+        var alertBox = document.getElementById('cross-currency-payment-alert');
+        var alertBody = document.getElementById('cross-currency-payment-alert-body');
+        var rateInput = document.getElementById('id_cash_payment_exchange_rate');
+        var paidInput = document.getElementById('id_cash_amount_paid_currency');
+        var pmSelect = document.getElementById('id_payment_method');
+        var invTypeEl = document.getElementById('id_invoice_type');
+
+        if (!alertBox || !alertBody || !rateInput || !paidInput || !pmSelect) return;
+
+        var pmValue = pmSelect.value || '';
+        var invType = invTypeEl ? (invTypeEl.value || 'credit') : 'credit';
+        var downPaymentEl = document.getElementById('id_down_payment_amount');
+        var downPaymentVal = downPaymentEl ? parseNumber(downPaymentEl.value) : 0;
+
+        // استثناء عدم اختيار حساب أو الرصيد المسبق أو الفاتورة الآجلة بدون دفعة مقدمة
+        var isCashOrDownPayment = (invType === 'cash') || (invType === 'credit' && downPaymentVal > 0);
+        if (!isCashOrDownPayment || !pmValue || pmValue === 'credit' || pmValue === 'PREPAID_BALANCE') {
+            alertBox.style.display = 'none';
+            rateInput.value = '';
+            paidInput.value = '';
+            return;
+        }
+
+        var selectedPmOpt = pmSelect.options[pmSelect.selectedIndex];
+        if (!selectedPmOpt) {
+            alertBox.style.display = 'none';
+            rateInput.value = '';
+            paidInput.value = '';
+            return;
+        }
+
+        var pmtCode = (selectedPmOpt.getAttribute('data-currency') || 'EGP').toUpperCase();
+        var pmtSymbol = selectedPmOpt.getAttribute('data-symbol') || pmtCode;
+        var pmtRate = parseFloat(selectedPmOpt.getAttribute('data-rate') || '1') || 1;
+        var pmtIsFunc = selectedPmOpt.getAttribute('data-is-functional') === '1';
+
+        var invCurrSelect = document.getElementById('id_currency');
+        var invOpt = invCurrSelect ? invCurrSelect.options[invCurrSelect.selectedIndex] : null;
+        var invCode = (invOpt && invOpt.getAttribute('data-code') ? invOpt.getAttribute('data-code') : 'EGP').toUpperCase();
+        var invSymbol = (invOpt && invOpt.getAttribute('data-symbol')) ? invOpt.getAttribute('data-symbol') : invCode;
+        var invRateEl = document.getElementById('id_exchange_rate');
+        var invRate = invRateEl ? (parseFloat(invRateEl.value) || 1) : 1;
+        var invIsFunc = invOpt ? (invOpt.getAttribute('data-is-functional') === '1' || invOpt.value === '') : (invCode === 'EGP');
+
+        if (invCode === pmtCode) {
+            alertBox.style.display = 'none';
+            rateInput.value = '';
+            paidInput.value = '';
+            return;
+        }
+
+        var grandTotalEl = document.getElementById('grand-total');
+        var invoiceAmount = (invType === 'credit' && downPaymentVal > 0)
+            ? downPaymentVal
+            : (grandTotalEl ? parseNumber(grandTotalEl.textContent) : 0);
+
+        var settlementRate = 1;
+        var equivalentPaid = 0;
+
+        if (invIsFunc && !pmtIsFunc) {
+            // EGP -> USD
+            settlementRate = pmtRate > 0 ? pmtRate : 1;
+            equivalentPaid = settlementRate > 0 ? (invoiceAmount / settlementRate) : 0;
+        } else if (!invIsFunc && pmtIsFunc) {
+            // USD -> EGP
+            settlementRate = invRate > 0 ? invRate : 1;
+            equivalentPaid = invoiceAmount * settlementRate;
+        } else {
+            // EUR -> USD
+            settlementRate = pmtRate > 0 ? pmtRate : 1;
+            var bookFunc = invoiceAmount * (invRate > 0 ? invRate : 1);
+            equivalentPaid = settlementRate > 0 ? (bookFunc / settlementRate) : 0;
+        }
+
+        rateInput.value = settlementRate.toFixed(6);
+        paidInput.value = equivalentPaid.toFixed(2);
+
+        alertBody.innerHTML =
+            'سيتم ' + directionLabel + ' حساب بعملة <strong>' + pmtCode + '</strong> ' +
+            'مقابل فاتورة بعملة <strong>' + invCode + '</strong>. ' +
+            'المبلغ: <strong>' + formatNum(invoiceAmount, 2) + ' ' + invSymbol + '</strong> ' +
+            '≈ <strong>' + formatNum(equivalentPaid, 2) + ' ' + pmtSymbol + '</strong> ' +
+            '(سعر الصرف المطبق: <strong>' + formatNum(settlementRate, 6) + '</strong>).';
+        alertBox.style.display = 'block';
+    }
+
+    function bindEvents() {
+        var selectors = ['#id_invoice_type', '#id_payment_method', '#id_currency', '#id_exchange_rate', '#id_down_payment_amount'];
+        selectors.forEach(function(sel) {
+            var el = document.querySelector(sel);
+            if (!el) return;
+            el.addEventListener('change', updateCrossCurrencyAlert);
+            el.addEventListener('input', updateCrossCurrencyAlert);
+        });
+
+        if (window.jQuery) {
+            window.jQuery(document).on('change input select2:select select2:clear', selectors.join(','), updateCrossCurrencyAlert);
+        }
+
+        var grandTotalEl = document.getElementById('grand-total');
+        if (grandTotalEl && window.MutationObserver) {
+            var observer = new MutationObserver(updateCrossCurrencyAlert);
+            observer.observe(grandTotalEl, { childList: true, characterData: true, subtree: true });
+        }
+
+        updateCrossCurrencyAlert();
+    }
+
+    if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', bindEvents);
+    } else {
+        bindEvents();
+    }
+})();
+</script>

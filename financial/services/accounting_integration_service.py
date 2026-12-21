@@ -499,6 +499,7 @@ class AccountingIntegrationService:
         payment,
         payment_type: str,  # 'sale_payment' or 'purchase_payment'
         user: Optional[AbstractBaseUser] = None,
+        idempotency_key: Optional[str] = None,
     ) -> Optional[JournalEntry]:
         """
         إنشاء قيد محاسبي للمدفوعات
@@ -713,14 +714,30 @@ class AccountingIntegrationService:
                     pmt_rate = Decimal(str(getattr(payment, 'payment_exchange_rate', Decimal('1.000000')) or Decimal('1.000000')))
                     raw_amount = Decimal(str(payment.amount or 0))
 
-                    # استخدام المحرك المركزي المعياري
+                    # استخدام البوابة المحاسبية الموحدة وحراس التحقق قبل الترحيل
                     from financial.services.exchange_rate_service import ExchangeRateService
-                    settlement = ExchangeRateService.calculate_payment_settlement(
+                    from financial.services.payment_management_service import PaymentManagementService
+
+                    func_curr = ExchangeRateService.get_functional_currency()
+                    func_code = (getattr(func_curr, "code", "EGP") or "EGP").upper()
+                    inv_currency_code = inv_currency_code.upper()
+                    treasury_currency_code = treasury_currency_code.upper()
+
+                    PaymentManagementService.validate_cross_currency_rate_sanity(
+                        invoice_currency_code=inv_currency_code,
+                        payment_currency_code=treasury_currency_code,
+                        invoice_rate=inv_rate,
+                        settlement_rate=pmt_rate,
+                        payment_date=getattr(payment, "payment_date", None),
+                    )
+                    submitted_paid_amt = getattr(payment, "amount_paid_currency", None)
+                    settlement = ExchangeRateService.validate_payment_invariants(
                         invoice_amount=raw_amount,
                         invoice_currency_code=inv_currency_code,
                         invoice_rate=inv_rate,
                         payment_currency_code=treasury_currency_code,
                         settlement_rate=pmt_rate,
+                        submitted_paid_amt=submitted_paid_amt if (submitted_paid_amt and submitted_paid_amt > Decimal("0.00")) else None,
                     )
 
                     settled_invoice_amt = settlement["settled_invoice_amt"]
@@ -738,9 +755,9 @@ class AccountingIntegrationService:
                             description=description,
                             cost_center=cost_center_code,
                             currency=inv_currency_code,
-                            exchange_rate=inv_rate,
-                            foreign_debit=settled_invoice_amt if inv_currency_code != 'EGP' else Decimal('0.00'),
-                            foreign_credit=Decimal('0.00')
+                            exchange_rate=Decimal("1.000000") if inv_currency_code == func_code else inv_rate,
+                            foreign_debit=settled_invoice_amt if inv_currency_code != func_code else Decimal("0.00"),
+                            foreign_credit=Decimal("0.00")
                         )
                     )
                     
@@ -753,9 +770,9 @@ class AccountingIntegrationService:
                             description=description,
                             cost_center=cost_center_code,
                             currency=treasury_currency_code,
-                            exchange_rate=pmt_rate,
-                            foreign_debit=Decimal('0.00'),
-                            foreign_credit=paid_treasury_amt if treasury_currency_code != 'EGP' else Decimal('0.00')
+                            exchange_rate=Decimal("1.000000") if treasury_currency_code == func_code else pmt_rate,
+                            foreign_debit=Decimal("0.00"),
+                            foreign_credit=paid_treasury_amt if treasury_currency_code != func_code else Decimal("0.00")
                         )
                     )
                     
@@ -799,14 +816,30 @@ class AccountingIntegrationService:
                     pmt_rate = Decimal(str(getattr(payment, 'payment_exchange_rate', Decimal('1.000000')) or Decimal('1.000000')))
                     raw_amount = Decimal(str(payment.amount or 0))
 
-                    # استخدام المحرك المركزي المعياري
+                    # استخدام البوابة المحاسبية الموحدة وحراس التحقق قبل الترحيل
                     from financial.services.exchange_rate_service import ExchangeRateService
-                    settlement = ExchangeRateService.calculate_payment_settlement(
+                    from financial.services.payment_management_service import PaymentManagementService
+
+                    func_curr = ExchangeRateService.get_functional_currency()
+                    func_code = (getattr(func_curr, "code", "EGP") or "EGP").upper()
+                    inv_currency_code = inv_currency_code.upper()
+                    treasury_currency_code = treasury_currency_code.upper()
+
+                    PaymentManagementService.validate_cross_currency_rate_sanity(
+                        invoice_currency_code=inv_currency_code,
+                        payment_currency_code=treasury_currency_code,
+                        invoice_rate=inv_rate,
+                        settlement_rate=pmt_rate,
+                        payment_date=getattr(payment, "payment_date", None),
+                    )
+                    submitted_paid_amt = getattr(payment, "amount_paid_currency", None)
+                    settlement = ExchangeRateService.validate_payment_invariants(
                         invoice_amount=raw_amount,
                         invoice_currency_code=inv_currency_code,
                         invoice_rate=inv_rate,
                         payment_currency_code=treasury_currency_code,
                         settlement_rate=pmt_rate,
+                        submitted_paid_amt=submitted_paid_amt if (submitted_paid_amt and submitted_paid_amt > Decimal("0.00")) else None,
                     )
 
                     settled_invoice_amt = settlement["settled_invoice_amt"]
@@ -824,9 +857,9 @@ class AccountingIntegrationService:
                             description=description,
                             cost_center=cost_center_code,
                             currency=treasury_currency_code,
-                            exchange_rate=pmt_rate,
-                            foreign_debit=paid_treasury_amt if treasury_currency_code != 'EGP' else Decimal('0.00'),
-                            foreign_credit=Decimal('0.00')
+                            exchange_rate=Decimal("1.000000") if treasury_currency_code == func_code else pmt_rate,
+                            foreign_debit=paid_treasury_amt if treasury_currency_code != func_code else Decimal("0.00"),
+                            foreign_credit=Decimal("0.00")
                         )
                     )
                     
@@ -839,9 +872,9 @@ class AccountingIntegrationService:
                             description=description,
                             cost_center=cost_center_code,
                             currency=inv_currency_code,
-                            exchange_rate=inv_rate,
-                            foreign_debit=Decimal('0.00'),
-                            foreign_credit=settled_invoice_amt if inv_currency_code != 'EGP' else Decimal('0.00')
+                            exchange_rate=Decimal("1.000000") if inv_currency_code == func_code else inv_rate,
+                            foreign_debit=Decimal("0.00"),
+                            foreign_credit=settled_invoice_amt if inv_currency_code != func_code else Decimal("0.00")
                         )
                     )
                     
@@ -912,12 +945,42 @@ class AccountingIntegrationService:
                 
                 # Create journal entry via AccountingGateway
                 gateway = AccountingGateway()
+                if idempotency_key:
+                    effective_idempotency_key = idempotency_key
+                else:
+                    base_key = f"JE:{source_module}:{source_model}:{payment.id}:create"
+                    effective_idempotency_key = base_key
+                    if getattr(payment, "financial_transaction_id", None) is None:
+                        from governance.models import IdempotencyRecord
+                        if IdempotencyRecord.objects.filter(
+                            operation_type="journal_entry",
+                            idempotency_key=base_key,
+                        ).exists():
+                            import hashlib
+                            sig_payload = (
+                                f"{payment.payment_date}|"
+                                + "|".join(f"{l.account_code}:{l.debit}:{l.credit}" for l in lines)
+                            )
+                            payload_sig = hashlib.sha256(sig_payload.encode("utf-8")).hexdigest()[:12]
+                            repost_prefix = f"JE:{source_module}:{source_model}:{payment.id}:repost:"
+                            candidate_key = f"{repost_prefix}{payload_sig}"
+                            if IdempotencyRecord.objects.filter(
+                                operation_type="journal_entry",
+                                idempotency_key=candidate_key,
+                            ).exists():
+                                repost_idx = IdempotencyRecord.objects.filter(
+                                    operation_type="journal_entry",
+                                    idempotency_key__startswith=repost_prefix,
+                                ).count()
+                                effective_idempotency_key = f"{candidate_key}:{repost_idx + 1}"
+                            else:
+                                effective_idempotency_key = candidate_key
                 journal_entry = gateway.create_journal_entry(
                     source_module=source_module,
                     source_model=source_model,
                     source_id=payment.id,
                     lines=lines,
-                    idempotency_key=f"JE:{source_module}:{source_model}:{payment.id}:create",
+                    idempotency_key=effective_idempotency_key,
                     user=user or payment.created_by,
                     entry_type=entry_type,
                     description=description,

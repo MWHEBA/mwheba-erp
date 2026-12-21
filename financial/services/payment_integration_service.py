@@ -197,74 +197,22 @@ class PaymentIntegrationService:
     def _create_journal_entry(
         cls, payment, payment_type: str, user: Optional[User]
     ) -> JournalEntry:
-        """إنشاء قيد محاسبي للدفعة"""
-
-        # التأكد من وجود فترة محاسبية
+        """إنشاء قيد محاسبي للدفعة عبر البوابة الموحدة متعددة العملات AccountingIntegrationService"""
         cls._ensure_accounting_period(payment.payment_date)
 
-        # تحديد أرقام الحسابات
-        cash_account_code = payment.financial_account.code
+        from financial.services.accounting_integration_service import (
+            AccountingIntegrationService,
+        )
 
-        if payment_type == "sale":
-            # دفعة مبيعات: مدين الخزينة/البنك، دائن حساب العميل المحدد
-
-            # استخدام الحساب المالي لولي الأمر المحدد بدلاً من الحساب العام
-            customer = getattr(payment.sale, 'customer', None) or getattr(payment.sale, 'parent', None)
-            if customer and getattr(customer, 'financial_account', None):
-                parent_account = customer.financial_account
-            else:
-                cust_name = getattr(customer, 'name', 'العميل') if customer else 'العميل'
-                error_msg = f"❌ العميل {cust_name} ليس له حساب محاسبي. يجب إنشاء حساب محاسبي للعميل أولاً."
-                logger.error(error_msg)
-                raise PaymentIntegrationError(error_msg)
-
-            # التحقق من أن الحساب يمكن إدراج قيود عليه
-            if not parent_account.can_post_entries():
-                raise PaymentIntegrationError(
-                    f"لا يمكن إدراج قيود على حساب ولي الأمر {parent_account.code} - {parent_account.name}"
-                )
-
-            # إنشاء القيد
-            journal_entry = JournalEntryService.create_simple_entry(
-                debit_account=cash_account_code,
-                credit_account=parent_account.code,
-                amount=payment.amount,
-                description=f"دفعة من العميل {customer.name} - فاتورة {payment.sale.number}",
-                date=payment.payment_date,
-                reference=f"SALE-PAY-{payment.id}",
-                user=user or payment.created_by,
-                financial_category=payment.sale.financial_category if hasattr(payment.sale, 'financial_category') else None,
-            )
-
-        else:  # purchase
-            # دفعة مشتريات: مدين حساب المورد المحدد، دائن الخزينة/البنك
-
-            # استخدام الحساب المالي للمورد المحدد بدلاً من الحساب العام
-            supplier = payment.purchase.supplier
-            if supplier.financial_account:
-                supplier_account = supplier.financial_account
-            else:
-                # إذا لم يكن للمورد حساب محدد، رفض العملية
-                error_msg = f"❌ المورد {supplier.name} ليس له حساب محاسبي. يجب إنشاء حساب محاسبي للمورد أولاً."
-                logger.error(error_msg)
-                raise PaymentIntegrationError(error_msg)
-
-            # التحقق من أن الحساب يمكن إدراج قيود عليه
-            if not supplier_account.can_post_entries():
-                raise PaymentIntegrationError(
-                    f"لا يمكن إدراج قيود على حساب المورد {supplier_account.code} - {supplier_account.name}"
-                )
-
-            # إنشاء القيد
-            journal_entry = JournalEntryService.create_simple_entry(
-                debit_account=supplier_account.code,
-                credit_account=cash_account_code,
-                amount=payment.amount,
-                description=f"دفعة للمورد {payment.purchase.supplier.name} - فاتورة {payment.purchase.number}",
-                date=payment.payment_date,
-                reference=f"PURCH-PAY-{payment.id}",
-                user=user or payment.created_by,
-                financial_category=payment.purchase.financial_category if hasattr(payment.purchase, 'financial_category') else None,
+        mapped_type = "sale_payment" if payment_type == "sale" else "purchase_payment"
+        journal_entry = AccountingIntegrationService.create_payment_journal_entry(
+            payment=payment,
+            payment_type=mapped_type,
+            user=user or getattr(payment, "created_by", None),
+        )
+        if not journal_entry:
+            raise PaymentIntegrationError(
+                f"تعذر إنشاء القيد المحاسبي للدفعة #{payment.id} عبر AccountingIntegrationService"
             )
 
         return journal_entry

@@ -176,6 +176,16 @@ class PurchasePayment(MonetaryTransactionMixin, PaymentAuditMixin, models.Model)
         verbose_name = _("دفعة الفاتورة")
         verbose_name_plural = _("دفعات الفواتير")
         ordering = ["-payment_date"]
+        constraints = [
+            models.CheckConstraint(
+                condition=models.Q(amount__gt=0),
+                name="purchase_payment_amount_gt_zero",
+            ),
+            models.CheckConstraint(
+                condition=models.Q(payment_exchange_rate__gt=0),
+                name="purchase_payment_exchange_rate_gt_zero",
+            ),
+        ]
 
     def __str__(self):
         return f"{self.purchase} - {self.amount} - {self.payment_date}"
@@ -555,6 +565,37 @@ class PurchasePayment(MonetaryTransactionMixin, PaymentAuditMixin, models.Model)
             if hasattr(self, field):
                 setattr(self, field, value)
 
+        # إعادة حساب تسوية العملات قبل الحفظ (داخل atomic عند الاستدعاء من PaymentEditService)
+        is_non_cash_or_protected = (
+            self.source_type in ("CUSTODY", "PREPAID_BALANCE", "CREDIT_NOTE", "DEBIT_NOTE")
+            or str(self.payment_method or "").upper() in ("PREPAID_BALANCE", "DEBIT_NOTE")
+            or bool(getattr(self, "supplier_advance_id", None))
+        )
+        settlement_trigger_fields = {
+            "amount",
+            "financial_account",
+            "payment_date",
+            "payment_exchange_rate",
+            "payment_method",
+        }
+        if not is_non_cash_or_protected and settlement_trigger_fields.intersection(data.keys()):
+            from financial.services.payment_management_service import PaymentManagementService
+
+            prepared = PaymentManagementService.prepare_settlement(
+                invoice=self.purchase,
+                financial_account=self.financial_account,
+                amount=self.amount,
+                explicit_rate=data.get("payment_exchange_rate"),
+                submitted_paid_amt=data.get("amount_paid_currency"),
+                payment_date=self.payment_date,
+            )
+            self.payment_currency = prepared["payment_currency"]
+            self.payment_exchange_rate = prepared["payment_exchange_rate"]
+            self.amount_paid_currency = prepared["amount_paid_currency"]
+            self.amount_functional = prepared["amount_functional"]
+            self.amount_settled_invoice_currency = prepared["amount_settled_invoice_currency"]
+            self.realized_fx_difference = prepared["realized_fx_difference"]
+
         self.save()
 
         # تسجيل البيانات الجديدة للتدقيق
@@ -589,28 +630,47 @@ class PurchasePayment(MonetaryTransactionMixin, PaymentAuditMixin, models.Model)
             was_posted=was_posted,
         )
 
-        # إعادة الترحيل إذا كانت مرحّلة مسبقاً
-        if was_posted:
-            from financial.services.payment_integration_service import (
-                PaymentIntegrationService,
+        # إعادة الترحيل إذا كانت مرحّلة مسبقاً عبر البوابة الموحدة متعددة العملات
+        if was_posted and self.source_type != "PREPAID_BALANCE" and str(self.payment_method or "").upper() != "PREPAID_BALANCE":
+            import uuid
+            from financial.services.accounting_integration_service import (
+                AccountingIntegrationService,
             )
 
-            result = PaymentIntegrationService.process_payment(self, "purchase", user)
-            if result["success"]:
-                self.status = "posted"
-                self.posted_at = timezone.now()
-                self.posted_by = user
-                self.save()
+            journal_entry = AccountingIntegrationService.create_payment_journal_entry(
+                payment=self,
+                payment_type="purchase_payment",
+                user=user,
+                idempotency_key=f"JE:purchase:PurchasePayment:{self.id}:repost:{uuid.uuid4().hex[:8]}",
+            )
+            if not journal_entry:
+                raise ValidationError(_("فشل إعادة ترحيل دفعة المشتريات عبر البوابة المحاسبية الموحدة."))
 
-                # تسجيل إعادة الترحيل
-                self.log_payment_action(
-                    action="post",
-                    user=user,
-                    description="إعادة ترحيل دفعة مشتريات بعد التعديل",
-                    reason="إعادة ترحيل بعد التعديل",
-                    journal_entry_id=self.financial_transaction.id
-                    if self.financial_transaction
-                    else None,
-                )
+            self.refresh_from_db()
+            self.financial_transaction = journal_entry
+            self.financial_status = "synced"
+            self.status = "posted"
+            self.posted_at = timezone.now()
+            self.posted_by = user
+            self.save(
+                update_fields=[
+                    "financial_transaction",
+                    "financial_status",
+                    "status",
+                    "posted_at",
+                    "posted_by",
+                ]
+            )
+
+            # تسجيل إعادة الترحيل
+            self.log_payment_action(
+                action="post",
+                user=user,
+                description="إعادة ترحيل دفعة مشتريات بعد التعديل",
+                reason="إعادة ترحيل بعد التعديل",
+                journal_entry_id=self.financial_transaction.id
+                if self.financial_transaction
+                else None,
+            )
 
         return {"success": True, "message": "تم تحديث الدفعة بنجاح"}

@@ -334,6 +334,8 @@
                                             <div class="col-12 col-md-6" id="payment-method-field" style="display: none;">
                                                 {% include "components/payment_account_select.html" with field_name="payment_method" field_id="id_payment_method" label="حساب الدفع (الخزينة/البنك)" required=False selected_value=form.payment_method.value %}
                                             </div>
+
+                                            {% include "components/cross_currency_payment_alert.html" with direction="deposit" %}
                                         </div>
                                     </div>
                                 </div>

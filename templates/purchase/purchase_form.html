@@ -261,6 +261,8 @@
                                         {% include "components/payment_account_select.html" with field_name="payment_method" field_id="id_payment_method" label="طريقة الدفع" allow_custody=True required=False selected_value=form.payment_method.value action_type="disburse" %}
                                     </div>
 
+                                    {% include "components/cross_currency_payment_alert.html" with direction="disburse" %}
+
                                     <!-- العملة وسعر الصرف -->
                                     {% include "components/currency_header.html" %}
                                 </div>

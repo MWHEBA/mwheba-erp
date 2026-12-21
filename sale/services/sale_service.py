@@ -1204,52 +1204,22 @@ class SaleService:
                 from financial.services.account_helper import AccountHelperService
                 fin_acc = AccountHelperService.get_default_cash_account()
 
-            # العملات المتعددة
-            from financial.models import Currency
-            from financial.services.exchange_rate_service import ExchangeRateService
+            # العملات المتعددة - عبر البوابة الموحدة PaymentManagementService
+            from financial.services.payment_management_service import PaymentManagementService
 
-            pmt_curr = fin_acc.currency if (fin_acc and fin_acc.currency) else (sale.currency or None)
-            if not pmt_curr:
-                func_curr_obj = ExchangeRateService.get_functional_currency()
-                if isinstance(func_curr_obj, Currency):
-                    pmt_curr = func_curr_obj
-                else:
-                    curr_code = getattr(func_curr_obj, 'code', 'EGP')
-                    pmt_curr = Currency.objects.filter(code=curr_code).first()
-            elif not isinstance(pmt_curr, Currency):
-                curr_code = getattr(pmt_curr, 'code', 'EGP')
-                pmt_curr = Currency.objects.filter(code=curr_code).first()
-            
-            inv_curr_obj = sale.currency
-            inv_code = inv_curr_obj.code if (inv_curr_obj and inv_curr_obj.code) else 'EGP'
-            inv_rate = getattr(sale, 'exchange_rate', Decimal('1.000000')) or Decimal('1.000000')
-            treasury_code = fin_acc.currency_code if fin_acc else 'EGP'
-
-            raw_rate = payment_data.get('payment_exchange_rate')
-            if raw_rate:
-                try:
-                    pmt_rate = Decimal(str(raw_rate))
-                except Exception:
-                    pmt_rate = Decimal('1.000000')
-            elif pmt_curr and not getattr(pmt_curr, 'is_functional', True):
-                pmt_rate = Decimal(str(ExchangeRateService.get_rate(pmt_curr) or 1.0))
-            elif inv_curr_obj and not getattr(inv_curr_obj, 'is_functional', True):
-                # When settling a foreign-currency invoice from a functional-currency treasury
-                # without an explicit settlement rate, use the invoice exchange rate (or current market rate)
-                pmt_rate = Decimal(str(inv_rate if inv_rate > Decimal('0') else (ExchangeRateService.get_rate(inv_curr_obj) or 1.0)))
-            else:
-                pmt_rate = Decimal('1.000000')
-
-            settlement = ExchangeRateService.calculate_payment_settlement(
-                invoice_amount=amount,
-                invoice_currency_code=inv_code,
-                invoice_rate=inv_rate,
-                payment_currency_code=treasury_code,
-                settlement_rate=pmt_rate,
+            prepared = PaymentManagementService.prepare_settlement(
+                invoice=sale,
+                financial_account=fin_acc,
+                amount=amount,
+                explicit_rate=payment_data.get("payment_exchange_rate"),
+                submitted_paid_amt=payment_data.get("amount_paid_currency"),
+                payment_date=payment_data.get("payment_date", timezone.localdate()),
             )
-
-            paid_curr_amt = settlement['amount_paid_currency']
-            func_amt = settlement['amount_functional']
+            pmt_curr = prepared["payment_currency"]
+            pmt_rate = prepared["payment_exchange_rate"]
+            paid_curr_amt = prepared["amount_paid_currency"]
+            func_amt = prepared["amount_functional"]
+            settlement = prepared["settlement"]
 
             idem_key = payment_data.get('idempotency_key')
             if idem_key:

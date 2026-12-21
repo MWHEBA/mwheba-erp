@@ -41,22 +41,23 @@ class MonetaryTransactionMixin(models.Model):
         """تعبئة تلقائية لمعادلات مبالغ العملات المستندية والأساسية"""
         if not self.currency_id:
             try:
+                from financial.models.currency import Currency
                 from financial.services.exchange_rate_service import ExchangeRateService
                 func_curr = ExchangeRateService.get_functional_currency()
-                if func_curr:
+                if func_curr and isinstance(func_curr, Currency):
                     self.currency = func_curr
             except Exception:
                 pass
 
-        if hasattr(self, 'amount') and (not self.transaction_amount or self.transaction_amount == Decimal("0.00")):
-            if self.amount:
-                self.transaction_amount = Decimal(str(self.amount))
+        # مزامنة transaction_amount من amount عند وجود amount موجبة (مصدر الحقيقة عند التعديل)
+        if hasattr(self, "amount") and self.amount is not None and Decimal(str(self.amount)) > Decimal("0.00"):
+            self.transaction_amount = Decimal(str(self.amount))
 
         if not self.exchange_rate_snapshot or self.exchange_rate_snapshot == Decimal("0.00"):
             if self.currency and not getattr(self.currency, 'is_functional', False):
                 try:
                     from financial.services.exchange_rate_service import ExchangeRateService
-                    rate = ExchangeRateService.get_rate(self.currency)
+                    rate = ExchangeRateService.get_rate(self.currency.code)
                     if rate:
                         self.exchange_rate_snapshot = rate
                     else:
@@ -68,8 +69,6 @@ class MonetaryTransactionMixin(models.Model):
 
         if self.transaction_amount:
             self.base_amount = (Decimal(str(self.transaction_amount)) * Decimal(str(self.exchange_rate_snapshot))).quantize(Decimal("0.01"))
-            if hasattr(self, 'amount'):
-                self.amount = Decimal(str(self.transaction_amount))
 
 
 

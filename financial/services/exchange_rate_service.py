@@ -51,12 +51,22 @@ class ExchangeRateService:
     def get_rate(cls, from_code: str, to_code: Optional[str] = None, date=None) -> Decimal:
         """
         الحصول على سعر الصرف اللحظي بتاريخ معين وفق سياسة الرفض الصارم (Fail Fast)
+        يقبل كود العملة (str) أو كائن Currency دفاعياً
         """
+        if hasattr(from_code, "code"):
+            from_code = from_code.code
+        if from_code is not None:
+            from_code = str(from_code).strip().upper()
+        if to_code is not None:
+            if hasattr(to_code, "code"):
+                to_code = to_code.code
+            to_code = str(to_code).strip().upper()
+
         if to_code is None:
             func_curr = cls.get_functional_currency()
             if not func_curr:
                 raise ValidationError("لم يتم تعيين العملة الأساسية الوظيفية للمؤسسة في قاعدة البيانات. يرجى تعيين العملة الأساسية أولاً.")
-            to_code = func_curr.code
+            to_code = func_curr.code.upper()
 
         if from_code == to_code:
             return Decimal("1.000000")
@@ -164,17 +174,30 @@ class ExchangeRateService:
         Enterprise Multi-Currency Settlement Engine.
         يحسب المبالغ المتقاطعة والمعادل الوظيفي وفروق أسعار الصرف بدقة متناهية.
         """
-        invoice_amount = Decimal(str(invoice_amount or 0)).quantize(Decimal("0.01"))
-        invoice_rate = Decimal(str(invoice_rate or 1.0)).quantize(Decimal("0.000001"))
-        settlement_rate = Decimal(str(settlement_rate or 1.0)).quantize(Decimal("0.000001"))
-        if settlement_rate <= Decimal("0.000000"):
-            settlement_rate = Decimal("1.000000")
-
         func_curr = cls.get_functional_currency()
-        func_code = getattr(func_curr, 'code', 'EGP') or 'EGP'
-        
+        func_code = (getattr(func_curr, 'code', 'EGP') or 'EGP').upper()
+
         inv_curr = (invoice_currency_code or func_code).upper()
         pmt_curr = (payment_currency_code or func_code).upper()
+
+        invoice_amount = Decimal(str(invoice_amount or 0)).quantize(Decimal("0.01"))
+
+        # التحقق الصارم (Fail-Fast) من صلاحية أسعار الصرف للمستحيل رياضياً
+        if invoice_rate is None or Decimal(str(invoice_rate)) <= Decimal("0"):
+            if inv_curr == func_code:
+                invoice_rate = Decimal("1.000000")
+            else:
+                raise ValidationError("سعر صرف الفاتورة يجب أن يكون أكبر من صفر للعملات الأجنبية.")
+        else:
+            invoice_rate = Decimal(str(invoice_rate)).quantize(Decimal("0.000001"))
+
+        if settlement_rate is None or Decimal(str(settlement_rate)) <= Decimal("0"):
+            if inv_curr == func_code and pmt_curr == func_code:
+                settlement_rate = Decimal("1.000000")
+            else:
+                raise ValidationError("سعر صرف التسوية يجب أن يكون أكبر من صفر للمعاملات متعددة العملات.")
+        else:
+            settlement_rate = Decimal(str(settlement_rate)).quantize(Decimal("0.000001"))
         
         # 1. المعادل الوظيفي الدفتري لقيمة الفاتورة
         inv_book_functional = (invoice_amount * invoice_rate).quantize(Decimal("0.01"))
@@ -205,9 +228,19 @@ class ExchangeRateService:
             realized_fx = (amount_functional - inv_book_functional).quantize(Decimal("0.01"))
         else:
             # السيناريو 5: تقاطع عملتين أجنبيتين (EUR -> USD)
-            amount_paid_currency = (inv_book_functional / settlement_rate).quantize(Decimal("0.01"))
-            amount_functional = (amount_paid_currency * settlement_rate).quantize(Decimal("0.01"))
-            realized_fx = (amount_functional - inv_book_functional).quantize(Decimal("0.01"))
+            if treasury_rate is not None:
+                t_rate = Decimal(str(treasury_rate)).quantize(Decimal("0.000001"))
+                if t_rate <= Decimal("0"):
+                    raise ValidationError("سعر صرف عملة الخزينة يجب أن يكون أكبر من صفر.")
+                # حساب المعادل الوظيفي بسعر التسوية الحقيقي (IAS 21)
+                amount_functional = (invoice_amount * settlement_rate).quantize(Decimal("0.01"))
+                amount_paid_currency = (amount_functional / t_rate).quantize(Decimal("0.01"))
+                realized_fx = (amount_functional - inv_book_functional).quantize(Decimal("0.01"))
+            else:
+                # الحفاظ على التوافق الخلفي مع المستدعين الذين لا يمررون treasury_rate
+                amount_paid_currency = (inv_book_functional / settlement_rate).quantize(Decimal("0.01"))
+                amount_functional = (amount_paid_currency * settlement_rate).quantize(Decimal("0.01"))
+                realized_fx = (amount_functional - inv_book_functional).quantize(Decimal("0.01"))
 
         # تحديد نوع حركة فروق العملة
         if realized_fx > Decimal("0.00"):

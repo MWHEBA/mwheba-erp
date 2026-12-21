@@ -155,50 +155,26 @@ def add_payment(request, pk):
                         messages.error(request, str(e))
                         raise
 
-                    # استخراج الحساب المالي والعملات
+                    # استخراج الحساب المالي وحساب التسوية عبر البوابة الموحدة PaymentManagementService
+                    from financial.services.payment_management_service import PaymentManagementService
+
                     acc = ChartOfAccounts.objects.filter(code=payment.payment_method, is_active=True).first()
                     payment.financial_account = acc
-                    if acc and acc.currency:
-                        payment.payment_currency = acc.currency
-                    else:
-                        from financial.services.exchange_rate_service import ExchangeRateService
-                        func_curr_obj = ExchangeRateService.get_functional_currency()
-                        if isinstance(func_curr_obj, Currency):
-                            payment.payment_currency = func_curr_obj
-                        else:
-                            curr_code = getattr(func_curr_obj, 'code', 'EGP')
-                            payment.payment_currency = Currency.objects.filter(code=curr_code).first()
-                    
-                    # قراءة سعر صرف السداد والمبلغ المدفوع بعملة الخزينة
-                    raw_pmt_rate = form.cleaned_data.get('payment_exchange_rate') or request.POST.get('payment_exchange_rate')
-                    if raw_pmt_rate:
-                        try:
-                            payment.payment_exchange_rate = Decimal(str(raw_pmt_rate))
-                        except Exception:
-                            payment.payment_exchange_rate = Decimal('1.000000')
-                    elif payment.payment_currency and not payment.payment_currency.is_functional:
-                        from financial.services.exchange_rate_service import ExchangeRateService
-                        payment.payment_exchange_rate = Decimal(str(ExchangeRateService.get_rate(payment.payment_currency) or 1.0))
-                    else:
-                        payment.payment_exchange_rate = Decimal('1.000000')
-
-                    treasury_code = acc.currency_code if acc else 'EGP'
-                    inv_code = purchase.currency.code if (purchase.currency and purchase.currency.code) else 'EGP'
-                    inv_rate = purchase.exchange_rate if hasattr(purchase, 'exchange_rate') and purchase.exchange_rate else Decimal('1.000000')
-
-                    from financial.services.exchange_rate_service import ExchangeRateService
-                    settlement = ExchangeRateService.calculate_payment_settlement(
-                        invoice_amount=payment.amount,
-                        invoice_currency_code=inv_code,
-                        invoice_rate=inv_rate,
-                        payment_currency_code=treasury_code,
-                        settlement_rate=payment.payment_exchange_rate,
+                    prepared = PaymentManagementService.prepare_settlement(
+                        invoice=purchase,
+                        financial_account=acc,
+                        amount=payment.amount,
+                        explicit_rate=form.cleaned_data.get("payment_exchange_rate") or request.POST.get("payment_exchange_rate"),
+                        submitted_paid_amt=form.cleaned_data.get("amount_paid_currency") or request.POST.get("amount_paid_currency"),
+                        payment_date=payment.payment_date,
                     )
 
-                    payment.amount_paid_currency = settlement['amount_paid_currency']
-                    payment.amount_functional = settlement['amount_functional']
-                    payment.amount_settled_invoice_currency = settlement['settled_invoice_amt']
-                    payment.realized_fx_difference = settlement['realized_fx_difference']
+                    payment.payment_currency = prepared["payment_currency"]
+                    payment.payment_exchange_rate = prepared["payment_exchange_rate"]
+                    payment.amount_paid_currency = prepared["amount_paid_currency"]
+                    payment.amount_functional = prepared["amount_functional"]
+                    payment.amount_settled_invoice_currency = prepared["amount_settled_invoice_currency"]
+                    payment.realized_fx_difference = prepared["realized_fx_difference"]
                     payment.idempotency_key = request.POST.get('idempotency_token') or None
 
                     # حفظ الدفعة

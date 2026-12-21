@@ -416,6 +416,11 @@ def sale_create(request, customer_id=None):
                                 'payment_date': sale.date,
                                 'notes': 'دفعة تلقائية كاملة - فاتورة نقدية'
                             }
+                            if payment_method != 'PREPAID_BALANCE':
+                                if request.POST.get('payment_exchange_rate'):
+                                    payment_data['payment_exchange_rate'] = request.POST.get('payment_exchange_rate')
+                                if request.POST.get('amount_paid_currency'):
+                                    payment_data['amount_paid_currency'] = request.POST.get('amount_paid_currency')
                             SaleService.process_payment(sale, payment_data, request.user)
                             logger.info(f"✅ تم إنشاء دفعة تلقائية كاملة للفاتورة النقدية: {sale.number}")
                         else:
@@ -432,6 +437,11 @@ def sale_create(request, customer_id=None):
                             'payment_date': sale.date,
                             'notes': f'دفعة مقدمة تلقائية مع الفاتورة - المتبقي: {sale.total - down_payment_amount} ج.م' if down_payment_amount < sale.total else 'دفعة كاملة مع الفاتورة'
                         }
+                        if payment_method != 'PREPAID_BALANCE':
+                            if request.POST.get('payment_exchange_rate'):
+                                payment_data['payment_exchange_rate'] = request.POST.get('payment_exchange_rate')
+                            if request.POST.get('amount_paid_currency'):
+                                payment_data['amount_paid_currency'] = request.POST.get('amount_paid_currency')
                         SaleService.process_payment(sale, payment_data, request.user)
                         logger.info(f"✅ تم إنشاء دفعة مقدمة للفاتورة: {sale.number}")
 
@@ -789,7 +799,8 @@ def add_payment(request, pk):
                 # معالجة الدفعة عبر SaleService
                 payment = SaleService.process_payment(sale, payment_data, request.user)
                 
-                messages.success(request, f"تم إضافة الدفعة بنجاح - المبلغ: {payment.amount} ج.م")
+                curr_sym = (sale.currency.symbol or sale.currency.code) if sale.currency else "ج.م"
+                messages.success(request, f"تم إضافة الدفعة بنجاح - المبلغ: {payment.amount} {curr_sym}")
                 return redirect("sale:sale_detail", pk=sale.pk)
                 
             except Exception as e:
@@ -1808,21 +1819,28 @@ def post_payment(request, payment_id):
     
     if payment.is_posted:
         messages.warning(request, "هذه الدفعة مرحلة بالفعل")
+    elif payment.source_type == "PREPAID_BALANCE" or payment.payment_method == "PREPAID_BALANCE":
+        messages.info(request, "دفعات الرصيد المسبق يتم ترحيل قيودها عبر خدمة تخصيص الدفعات المقدمة.")
     else:
         try:
             from sale.services.sale_service import SaleService
-            journal_entry = SaleService._create_payment_journal_entry(payment, request.user)
-            if journal_entry:
-                payment.financial_transaction = journal_entry
-            payment.status = "posted"
-            payment.posted_at = timezone.now()
-            payment.posted_by = request.user
-            payment.save()
-            
-            if payment.sale:
-                payment.sale.update_payment_status()
+            with transaction.atomic():
+                journal_entry = SaleService._create_payment_journal_entry(payment, request.user)
+                if journal_entry:
+                    payment.refresh_from_db()
+                    payment.financial_transaction = journal_entry
+                    payment.financial_status = "synced"
+                    payment.status = "posted"
+                    payment.posted_at = timezone.now()
+                    payment.posted_by = request.user
+                    payment.save(update_fields=["financial_transaction", "financial_status", "status", "posted_at", "posted_by"])
 
-            messages.success(request, "تم ترحيل الدفعة بنجاح")
+                    if payment.sale:
+                        payment.sale.update_payment_status()
+
+                    messages.success(request, "تم ترحيل الدفعة بنجاح")
+                else:
+                    messages.error(request, "تعذر إنشاء القيد المحاسبي للدفعة، لم يتم ترحيلها.")
         except Exception as e:
             messages.error(request, f"خطأ في ترحيل الدفعة: {str(e)}")
     
@@ -1948,17 +1966,69 @@ def edit_payment(request, payment_id):
     if request.method == "POST":
         form = SalePaymentForm(request.POST, instance=payment, sale=payment.sale)
         if form.is_valid():
-            form.save()
-            messages.success(request, "تم تعديل الدفعة بنجاح")
-            return redirect("sale:payment_detail", pk=payment_id)
+            from financial.models import ChartOfAccounts
+            from financial.services.payment_edit_service import PaymentEditService
+
+            pm_code = form.cleaned_data.get("payment_method")
+            fin_acc = payment.financial_account
+            if pm_code and str(pm_code) != "PREPAID_BALANCE":
+                matched_acc = ChartOfAccounts.objects.filter(code=str(pm_code), is_active=True).first()
+                if matched_acc:
+                    fin_acc = matched_acc
+
+            account_changed = (
+                (payment.financial_account_id or None) != (fin_acc.id if fin_acc else None)
+            )
+            submitted_rate = form.cleaned_data.get("payment_exchange_rate")
+            # لا نمرر القيمة الافتراضية 1.000000 كسعر صريح عند تغيير الحساب إلى عملة أجنبية
+            if account_changed and submitted_rate == Decimal("1.000000"):
+                acc_curr = getattr(fin_acc, "currency", None)
+                if acc_curr and not getattr(acc_curr, "is_functional", True):
+                    submitted_rate = None
+
+            new_data = {
+                "amount": form.cleaned_data["amount"],
+                "payment_date": form.cleaned_data["payment_date"],
+                "payment_method": pm_code,
+                "financial_account": fin_acc,
+                "reference_number": form.cleaned_data.get("reference_number", ""),
+                "notes": form.cleaned_data.get("notes", ""),
+            }
+            if submitted_rate is not None:
+                new_data["payment_exchange_rate"] = submitted_rate
+            if form.cleaned_data.get("amount_paid_currency") is not None:
+                new_data["amount_paid_currency"] = form.cleaned_data.get("amount_paid_currency")
+
+            result = PaymentEditService.edit_payment(
+                payment=payment,
+                payment_type="sale",
+                new_data=new_data,
+                user=request.user,
+            )
+            if result.get("success"):
+                messages.success(request, "تم تعديل الدفعة بنجاح")
+                return redirect("sale:payment_detail", pk=payment_id)
+            else:
+                messages.error(request, result.get("message", "حدث خطأ أثناء تعديل الدفعة"))
     else:
         form = SalePaymentForm(instance=payment, sale=payment.sale)
-    
+
+    breadcrumb_items = [
+        {"title": _("الرئيسية"), "url": reverse("core:dashboard"), "icon": "fa-home"},
+        {"title": _("المبيعات"), "url": reverse("sale:sale_list"), "icon": "fa-shopping-cart"},
+        {"title": f"{_('فاتورة')} {payment.sale.number}", "url": reverse("sale:sale_detail", args=[payment.sale.pk]), "icon": "fa-file-invoice"},
+        {"title": f"{_('دفعة')} #{payment.id}", "url": reverse("sale:payment_detail", args=[payment.pk]), "icon": "fa-receipt"},
+        {"title": _("تعديل الدفعة"), "active": True},
+    ]
+
     context = {
         "form": form,
         "payment": payment,
+        "sale": payment.sale,
         "active_menu": "sales",
         "title": "تعديل دفعة",
+        "page_title": f"تعديل دفعة #{payment.id}",
+        "breadcrumb_items": breadcrumb_items,
     }
     
     return render(request, "sale/payment_edit.html", context)
