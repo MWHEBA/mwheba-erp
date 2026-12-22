@@ -319,14 +319,18 @@ class PermissionsDashboard {
  }
  }
 
- async preloadPermissions() {
- if (!this.availablePermissions) {
+ async preloadPermissions(isUserMode = false) {
+ const cacheKey = isUserMode ? 'availableUserPermissions' : 'availablePermissions';
+ const url = isUserMode
+ ? '/users/permissions/available-permissions/?scope=user'
+ : '/users/permissions/available-permissions/';
+ if (!this[cacheKey]) {
  try {
- const res = await fetch('/users/permissions/available-permissions/');
+ const res = await fetch(url);
  const data = await res.json();
  if (data.success) {
- this.availablePermissions = data.permissions;
- this.dependencyMap = data.dependencies || {};
+ this[cacheKey] = data.permissions;
+ this.dependencyMap = data.dependencies || this.dependencyMap || {};
  }
  } catch (err) {
  console.error('Failed to preload permissions:', err);
@@ -343,16 +347,19 @@ class PermissionsDashboard {
  </div>
  `);
 
- if (!this.availablePermissions) {
- await this.preloadPermissions();
+ const isUserMode = !!options.isUserMode;
+ const cacheKey = isUserMode ? 'availableUserPermissions' : 'availablePermissions';
+
+ if (!this[cacheKey]) {
+ await this.preloadPermissions(isUserMode);
  }
 
- if (!this.availablePermissions) {
+ const permsData = this[cacheKey];
+ if (!permsData) {
  $container.html('<div class="alert alert-danger p-3 m-3">فشل في تحميل الصلاحيات. يرجى إعادة المحاولة.</div>');
  return;
  }
 
- const isUserMode = !!options.isUserMode;
  const rolePermSet = new Set((options.rolePermIds || []).map(Number));
  const revokedSet = new Set((options.revokedPermIds || []).map(Number));
  const selectedSet = new Set(selectedPermIds.map(Number));
@@ -360,7 +367,7 @@ class PermissionsDashboard {
 
  let html = '<div class="p-3">';
 
- for (const [catKey, catData] of Object.entries(this.availablePermissions)) {
+ for (const [catKey, catData] of Object.entries(permsData)) {
  if (!catData.permissions || catData.permissions.length === 0) continue;
 
  html += `

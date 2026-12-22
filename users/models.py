@@ -191,11 +191,14 @@ class User(AbstractUser):
         ]
 
     @classmethod
-    def get_hidden_filter(cls):
+    def get_hidden_filter(cls, prefix: str = ""):
         """
         استبعاد حسابات النظام المخفية نهائياً من أي ظهور في واجهات ولوحات وقوائم النظام
         """
-        return models.Q(username__icontains='mwheba') | models.Q(email__icontains='info@mwheba.com')
+        return (
+            models.Q(**{f"{prefix}username__icontains": "mwheba"})
+            | models.Q(**{f"{prefix}email__icontains": "info@mwheba.com"})
+        )
 
     def __str__(self):
         return (

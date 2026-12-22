@@ -296,8 +296,9 @@ def _get_overview_tab_data(request):
         ).select_related('role').order_by('-date_joined')[:5]
         
         # Get active roles with user counts - using different field name
+        hidden_users_q = User.get_hidden_filter("users__")
         active_roles = Role.objects.filter(is_active=True).annotate(
-            user_count=Count('users', filter=Q(users__is_active=True) & ~hidden_q)
+            user_count=Count('users', filter=Q(users__is_active=True) & ~hidden_users_q)
         ).order_by('-user_count')[:5]
         
         return {
@@ -331,9 +332,9 @@ def _get_roles_tab_data(request):
     """Get data for roles management tab."""
     try:
         # Get all roles with user counts and annotated permissions count (N+1 free, excluding hidden system users)
-        hidden_q = User.get_hidden_filter()
+        hidden_users_q = User.get_hidden_filter("users__")
         roles = Role.objects.select_related('parent_role').annotate(
-            user_count=Count('users', filter=Q(users__is_active=True) & ~hidden_q, distinct=True),
+            user_count=Count('users', filter=Q(users__is_active=True) & ~hidden_users_q, distinct=True),
             permissions_count_annotated=Count('permissions', distinct=True)
         ).order_by('-is_system_role', 'display_name')
         
@@ -1046,11 +1047,20 @@ def get_available_permissions(request):
             }, status=403)
         
         # Get only custom permissions organized by categories
-        categorized_permissions = PermissionService.get_categorized_custom_permissions()
+        # الصلاحيات الحرجة تظهر فقط للمدير العام عند فتح مودال صلاحيات المستخدمين (scope=user)
+        include_privileged = (
+            request.user.is_superuser
+            and request.GET.get('scope') == 'user'
+        )
+        categorized_permissions = PermissionService.get_categorized_custom_permissions(
+            include_privileged=include_privileged
+        )
         
         # Add informational alert about hidden Django permissions
         total_django_permissions = Permission.objects.count()
-        total_custom_permissions = PermissionService.get_custom_permissions_only().count()
+        total_custom_permissions = PermissionService.get_custom_permissions_only(
+            include_privileged=include_privileged
+        ).count()
         hidden_permissions_count = total_django_permissions - total_custom_permissions
         
         # Convert permissions to serializable format with Arabic names

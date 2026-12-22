@@ -316,3 +316,59 @@ class TestPrivilegedSystemResetPermissions:
         assert PermissionService.check_user_permission(
             self.company_admin, "reset_system_transactions"
         ) is False
+
+    def test_permissions_dashboard_tabs_and_stats_no_field_error(self):
+        """تبويبات لوحة الصلاحيات وإحصائيات الأدوار تعمل بدون خطأ username على Role"""
+        from users.services.user_management_service import UserManagementService
+
+        client = Client()
+        client.force_login(self.superuser)
+
+        for tab in ("overview", "roles"):
+            res = client.get(reverse("users:permissions_dashboard") + f"?tab={tab}")
+            assert res.status_code == 200
+            content = res.content.decode("utf-8")
+            assert "Cannot resolve keyword" not in content
+            assert "overview_error" not in (res.context or {})
+            assert "roles_error" not in (res.context or {})
+
+        stats = UserManagementService()._get_system_permission_statistics()
+        assert stats.get("role_usage") is not None
+
+    def test_available_permissions_endpoint_scopes_privileged(self):
+        """endpoint الصلاحيات المتاحة يخفي الصلاحيات الحرجة في الأدوار ولغير السوبر يوزر ويُظهرها للسوبر يوزر مع scope=user"""
+        url = reverse("users:get_available_permissions")
+
+        # 1. سوبر يوزر بدون scope=user (مودالات الأدوار) -> مخفية
+        super_client = Client()
+        super_client.force_login(self.superuser)
+        res_role_scope = super_client.get(url)
+        assert res_role_scope.status_code == 200
+        role_codes = {
+            p["codename"]
+            for cat in res_role_scope.json()["permissions"].values()
+            for p in cat.get("permissions", [])
+        }
+        assert "reset_system_transactions" not in role_codes
+
+        # 2. سوبر يوزر مع scope=user (مودال صلاحيات المستخدم) -> ظاهرة
+        res_user_scope = super_client.get(url + "?scope=user")
+        assert res_user_scope.status_code == 200
+        user_codes = {
+            p["codename"]
+            for cat in res_user_scope.json()["permissions"].values()
+            for p in cat.get("permissions", [])
+        }
+        assert "reset_system_transactions" in user_codes
+
+        # 3. أدمن غير سوبر يوزر مع scope=user -> مخفية أيضاً
+        admin_client = Client()
+        admin_client.force_login(self.company_admin)
+        res_admin = admin_client.get(url + "?scope=user")
+        assert res_admin.status_code == 200
+        admin_codes = {
+            p["codename"]
+            for cat in res_admin.json()["permissions"].values()
+            for p in cat.get("permissions", [])
+        }
+        assert "reset_system_transactions" not in admin_codes

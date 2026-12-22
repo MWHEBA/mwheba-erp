@@ -313,8 +313,9 @@ class UserManagementService(TransactionalService):
                 ).distinct().count()
                 
                 # Role usage statistics with optimized queries
+                hidden_users_q = User.get_hidden_filter("users__")
                 roles_with_counts = Role.objects.filter(is_active=True).annotate(
-                    active_users_count=Count('users', filter=Q(users__is_active=True) & ~hidden_q)
+                    active_users_count=Count('users', filter=Q(users__is_active=True) & ~hidden_users_q)
                 ).prefetch_related(
                     Prefetch(
                         'permissions',
