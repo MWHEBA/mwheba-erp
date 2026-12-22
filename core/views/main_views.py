@@ -783,24 +783,18 @@ def get_current_time(request):
     })
 
 
-@login_required
+from users.decorators import require_permission
+
+
+@require_permission("core.reset_system_transactions")
 def system_reset(request):
     """
-    تفريغ وتصفير الحركات والمعاملات التجريبية (للمدير العام فقط)
+    تفريغ وتصفير الحركات والمعاملات التجريبية (للمدير العام أو من لديه صلاحية صريحة فقط)
     مع الحفاظ الكامل على الإعدادات والمستخدمين وشجرة الحسابات والعملات.
     """
     from django.contrib import messages
     from django.http import JsonResponse
     from core.services.system_reset_service import SystemResetService
-    
-    if not request.user.is_superuser:
-        if request.headers.get('x-requested-with') == 'XMLHttpRequest' or request.content_type == 'application/json':
-            return JsonResponse({'success': False, 'message': 'عفواً، هذه العملية مقتصرة على المدير العام فقط.'}, status=403)
-        return render(
-            request,
-            "core/permission_denied.html",
-            {"title": "غير مصرح", "message": "ليس لديك صلاحية للوصول إلى هذه الصفحة"},
-        )
     
     if request.method == "POST":
         confirmation = request.POST.get("confirmation", "").strip()
@@ -826,6 +820,12 @@ def system_reset(request):
             
             messages.success(request, success_msg)
             return redirect("core:dashboard")
+        except PermissionError as e:
+            error_msg = str(e)
+            if request.headers.get('x-requested-with') == 'XMLHttpRequest':
+                return JsonResponse({'success': False, 'message': error_msg}, status=403)
+            messages.error(request, error_msg)
+            return redirect("core:system_reset")
         except Exception as e:
             error_msg = f"حدث خطأ أثناء تفريغ البيانات: {str(e)}"
             if request.headers.get('x-requested-with') == 'XMLHttpRequest':

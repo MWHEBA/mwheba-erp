@@ -19,6 +19,10 @@ class SystemResetService:
         """
         تفريغ كافة الحركات والمعاملات الحركية بالترتيب المعماري الصارم داخل معاملة ذرية كاملة.
         """
+        from django.conf import settings
+        if not getattr(settings, "ALLOW_SYSTEM_RESET", False):
+            raise PermissionError("تفريغ وتصفير الحركات معطّل حالياً في إعدادات البيئة (ALLOW_SYSTEM_RESET=False).")
+
         from core.models import SystemSetting
 
         summary = {}
@@ -486,5 +490,19 @@ class SystemResetService:
                 pass
 
         total_deleted = sum(summary.values())
+        # تسجيل دائم للعملية بعد اكتمال المسح حتى لا يُحذف سجل التدقيق ضمن الحركات
+        try:
+            from governance.services.audit_service import AuditService
+            AuditService.log_operation(
+                model_name='SystemSetting',
+                object_id=0,
+                operation='SYSTEM_RESET',
+                source_service='SystemResetService',
+                user=user,
+                after_data={'total_deleted': total_deleted, 'summary': summary},
+            )
+        except Exception as e:
+            logger.warning(f"Failed to record SYSTEM_RESET audit trail: {e}")
+
         logger.info(f"SystemResetService completed successfully. Total records wiped: {total_deleted}")
         return summary

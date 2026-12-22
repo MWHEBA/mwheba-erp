@@ -257,16 +257,26 @@ def invalidate_role_permissions_m2m(sender, instance, **kwargs):
 @receiver(m2m_changed, sender=User.secondary_roles.through)
 @receiver(m2m_changed, sender=User.revoked_permissions.through)
 @receiver(m2m_changed, sender=User.user_permissions.through)
+@receiver(m2m_changed, sender=User.custom_permissions.through)
+@receiver(m2m_changed, sender=User.groups.through)
 def invalidate_user_m2m_permissions_cache(sender, instance, **kwargs):
-    """تفريغ كاش المستخدم عند تعديل أدواره الثانوية أو صلاحياته المحجوبة أو المخصصة"""
+    """تفريغ كاش المستخدم عند تعديل أدواره الثانوية أو مجموعاته أو صلاحياته المحجوبة أو المخصصة"""
     try:
         if isinstance(instance, User):
+            for attr in ("_cached_permissions", "_cached_user_permissions", "_cached_group_permissions"):
+                if hasattr(instance, attr):
+                    delattr(instance, attr)
             cache_keys = [
                 f"user_perms_{instance.id}",
                 f"perm_cache:user_perms:{instance.id}",
                 f"perm_cache:user_summary:{instance.id}",
             ]
             cache.delete_many(cache_keys)
+            try:
+                from users.services.permission_service import PermissionService
+                PermissionService._get_cached_user_permissions.cache_clear()
+            except Exception:
+                pass
     except Exception as e:
         logger.error(f"Error invalidating user m2m cache: {e}")
 
@@ -276,11 +286,19 @@ def invalidate_user_m2m_permissions_cache(sender, instance, **kwargs):
 def invalidate_user_permissions_cache(sender, instance, **kwargs):
     """تفريغ كاش المستخدم الفردي عند تعديله"""
     try:
+        for attr in ("_cached_permissions", "_cached_user_permissions", "_cached_group_permissions"):
+            if hasattr(instance, attr):
+                delattr(instance, attr)
         cache_keys = [
             f"user_perms_{instance.id}",
             f"perm_cache:user_perms:{instance.id}",
             f"perm_cache:user_summary:{instance.id}",
         ]
         cache.delete_many(cache_keys)
+        try:
+            from users.services.permission_service import PermissionService
+            PermissionService._get_cached_user_permissions.cache_clear()
+        except Exception:
+            pass
     except Exception as e:
         logger.error(f"Error invalidating user cache: {e}")

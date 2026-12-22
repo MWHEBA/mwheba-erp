@@ -17,6 +17,7 @@ from typing import List, Union, Callable, Any
 import logging
 
 from .services.permission_service import PermissionService
+from .backends import is_privileged_permission
 
 logger = logging.getLogger('users.decorators')
 
@@ -40,7 +41,8 @@ def require_permission(permission_name: str, return_json: bool = False):
             user = request.user
             
             # 0. Superuser or Admin bypass (Corporate Emergency/Break-Glass)
-            if user.is_superuser or getattr(user, 'is_admin', False):
+            # الصلاحيات الحرجة لا يتم تجاوزها بـ is_admin وتُفحص صراحةً
+            if user.is_superuser or (getattr(user, 'is_admin', False) and not is_privileged_permission(permission_name)):
                 return view_func(request, *args, **kwargs)
 
             # 1. Fast check via standard Django auth backend (Tier-1/Tier-2 cached)

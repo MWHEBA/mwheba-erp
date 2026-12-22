@@ -53,6 +53,9 @@ class SystemSetting(models.Model):
         verbose_name = _("إعداد النظام")
         verbose_name_plural = _("إعدادات النظام")
         ordering = ["group", "key"]
+        permissions = [
+            ("reset_system_transactions", _("تصفير وتفريغ الحركات التجريبية")),
+        ]
 
     def __str__(self):
         return f"{self.key} ({self.group})"

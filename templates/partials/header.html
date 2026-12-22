@@ -376,7 +376,9 @@
                                 <small>عرض الأخطاء والـ Logs</small>
                             </div>
                         </a>
+                        {% endif %}
                         
+                        {% if perms.core.reset_system_transactions %}
                         <a href="javascript:void(0);" data-bs-toggle="modal" data-bs-target="#systemResetHeaderModal" class="user-dropdown-item text-danger">
                             <div class="dropdown-item-icon bg-soft-danger">
                                 <i class="fas fa-trash-restore text-danger"></i>
@@ -411,7 +413,7 @@
     </div>
 </header>
 
-{% if user.is_superuser %}
+{% if perms.core.reset_system_transactions %}
 <!-- Modal تفريغ وتصفير الحركات التجريبية الموحد -->
 <div class="modal fade" id="systemResetHeaderModal" tabindex="-1" aria-labelledby="systemResetHeaderModalLabel" aria-hidden="true">
     <div class="modal-dialog modal-dialog-centered">
@@ -491,6 +493,7 @@ document.addEventListener('DOMContentLoaded', function() {
         });
     }
 
+    {% if perms.core.reset_system_transactions %}
     // معالجة تصفير الحركات من الهيدر
     const btnExecuteHeaderReset = document.getElementById('btnExecuteHeaderReset');
     const headerResetConfirmInput = document.getElementById('headerResetConfirmInput');
@@ -562,6 +565,7 @@ document.addEventListener('DOMContentLoaded', function() {
             });
         });
     }
+    {% endif %}
 });
 </script>
  

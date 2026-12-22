@@ -374,11 +374,36 @@ class User(AbstractUser):
         """
         الحصول على كائنات Permission للمستخدم لمن يحتاجها.
         """
-        if self.is_superuser or self.is_admin:
+        from users.backends import PRIVILEGED_PERMISSION_CODENAMES
+
+        if self.is_superuser:
             return set(Permission.objects.all())
+        if self.is_admin:
+            base_perms = set(
+                Permission.objects.exclude(codename__in=PRIVILEGED_PERMISSION_CODENAMES)
+            )
+            revoked_ids = set()
+            if hasattr(self, 'revoked_permissions'):
+                revoked_ids = set(self.revoked_permissions.values_list('id', flat=True))
+            explicit_privileged = set(
+                self.user_permissions.filter(
+                    codename__in=PRIVILEGED_PERMISSION_CODENAMES
+                ).exclude(id__in=revoked_ids).select_related('content_type')
+            )
+            if hasattr(self, 'custom_permissions'):
+                explicit_privileged.update(
+                    self.custom_permissions.filter(
+                        codename__in=PRIVILEGED_PERMISSION_CODENAMES
+                    ).exclude(id__in=revoked_ids).select_related('content_type')
+                )
+            return base_perms | explicit_privileged
         perms = set()
         if self.role:
-            perms.update(self.role.permissions.select_related('content_type'))
+            perms.update(
+                self.role.permissions.exclude(
+                    codename__in=PRIVILEGED_PERMISSION_CODENAMES
+                ).select_related('content_type')
+            )
         if hasattr(self, 'custom_permissions'):
             perms.update(self.custom_permissions.select_related('content_type'))
         return perms

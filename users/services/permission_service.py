@@ -46,7 +46,7 @@ class PermissionService:
     CACHE_PREFIX = 'perm_service'
     
     @classmethod
-    def get_custom_permissions_only(cls) -> 'QuerySet[Permission]':
+    def get_custom_permissions_only(cls, include_privileged: bool = False) -> 'QuerySet[Permission]':
         """
         Get simplified business-relevant permissions grouped by functionality.
         Shows high-level permissions instead of detailed CRUD operations.
@@ -129,6 +129,7 @@ class PermissionService:
             'add_employee', 'change_employee', 'view_employee',
             'add_user', 'change_user', 'view_user',
             'add_role', 'change_role', 'view_role', 'delete_role',
+            'reset_system_transactions',
         ]
         
         specific_query = Q()
@@ -160,10 +161,16 @@ class PermissionService:
             Q(name__icontains='سجل')
         ).select_related('content_type').distinct()
         
+        if not include_privileged:
+            from users.backends import PRIVILEGED_PERMISSION_CODENAMES
+            simplified_permissions = simplified_permissions.exclude(
+                codename__in=PRIVILEGED_PERMISSION_CODENAMES
+            )
+
         return simplified_permissions
     
     @classmethod
-    def get_categorized_custom_permissions(cls) -> Dict[str, Dict[str, Any]]:
+    def get_categorized_custom_permissions(cls, include_privileged: bool = False) -> Dict[str, Dict[str, Any]]:
         """
         Get custom permissions organized in logical categories using frontend categorization.
         No database models - categories are hardcoded for simplicity.
@@ -171,7 +178,7 @@ class PermissionService:
         Returns:
             dict: Categorized permissions
         """
-        custom_permissions = cls.get_custom_permissions_only()
+        custom_permissions = cls.get_custom_permissions_only(include_privileged=include_privileged)
         
         # Define canonical enterprise modules with icons and descriptions
         categories = {
@@ -561,6 +568,10 @@ class PermissionService:
                 if Role.objects.filter(name=name).exists():
                     raise ValidationError(f"Role with name '{name}' already exists")
                 
+                from users.backends import PRIVILEGED_PERMISSION_CODENAMES
+                if permissions and any(p.codename in PRIVILEGED_PERMISSION_CODENAMES for p in permissions):
+                    raise ValidationError("الصلاحيات الحرجة للنظام لا يمكن إسنادها للأدوار، وتُمنح مباشرة للمستخدم بواسطة المدير العام فقط.")
+                
                 # Create role
                 role = Role.objects.create(
                     name=name,
@@ -615,6 +626,10 @@ class PermissionService:
                 # Validate inputs
                 if not updated_by.can_manage_roles():
                     raise ValidationError("Insufficient permissions to update roles")
+                
+                from users.backends import PRIVILEGED_PERMISSION_CODENAMES
+                if permissions and any(p.codename in PRIVILEGED_PERMISSION_CODENAMES for p in permissions):
+                    raise ValidationError("الصلاحيات الحرجة للنظام لا يمكن إسنادها للأدوار، وتُمنح مباشرة للمستخدم بواسطة المدير العام فقط.")
                 
                 # Store old permissions for audit
                 old_permissions = list(role.permissions.all())

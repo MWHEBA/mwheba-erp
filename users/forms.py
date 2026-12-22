@@ -176,8 +176,11 @@ class RoleForm(forms.ModelForm):
     
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
+        from users.backends import PRIVILEGED_PERMISSION_CODENAMES
         self.fields['permissions'].queryset = Permission.objects.filter(
             content_type__app_label__in=BUSINESS_APPS
+        ).exclude(
+            codename__in=PRIVILEGED_PERMISSION_CODENAMES
         ).select_related(
             'content_type'
         ).order_by('content_type__app_label', 'codename')
@@ -189,6 +192,16 @@ class RoleForm(forms.ModelForm):
             if hasattr(self.instance, 'get_all_descendant_roles'):
                 exclude_ids.update(r.pk for r in self.instance.get_all_descendant_roles())
             self.fields['parent_role'].queryset = self.fields['parent_role'].queryset.exclude(pk__in=exclude_ids)
+
+    def clean_permissions(self):
+        perms = self.cleaned_data.get('permissions')
+        if perms:
+            from users.backends import PRIVILEGED_PERMISSION_CODENAMES
+            if any(p.codename in PRIVILEGED_PERMISSION_CODENAMES for p in perms):
+                raise forms.ValidationError(
+                    _("الصلاحيات الحرجة للنظام لا يمكن إسنادها للأدوار، وتُمنح مباشرة للمستخدم بواسطة المدير العام فقط.")
+                )
+        return perms
         
     def get_grouped_permissions(self):
         """تجميع الصلاحيات حسب التطبيق المعياري"""
@@ -254,12 +267,22 @@ class UserRoleForm(forms.ModelForm):
         }
     
     def __init__(self, *args, **kwargs):
+        request_user = kwargs.pop('request_user', None)
         super().__init__(*args, **kwargs)
+        from django.db.models import Q
+        from users.backends import PRIVILEGED_PERMISSION_CODENAMES
         self.fields['role'].queryset = Role.objects.filter(is_active=True).order_by('display_name')
         self.fields['secondary_roles'].queryset = Role.objects.filter(is_active=True).order_by('display_name')
-        self.fields['custom_permissions'].queryset = Permission.objects.filter(
-            content_type__app_label__in=BUSINESS_APPS
-        ).select_related(
+        if request_user and request_user.is_superuser:
+            custom_qs = Permission.objects.filter(
+                Q(content_type__app_label__in=BUSINESS_APPS)
+                | Q(codename__in=PRIVILEGED_PERMISSION_CODENAMES)
+            )
+        else:
+            custom_qs = Permission.objects.filter(
+                content_type__app_label__in=BUSINESS_APPS
+            ).exclude(codename__in=PRIVILEGED_PERMISSION_CODENAMES)
+        self.fields['custom_permissions'].queryset = custom_qs.select_related(
             'content_type'
         ).order_by('content_type__app_label', 'codename')
 

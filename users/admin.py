@@ -124,6 +124,44 @@ class CustomUserAdmin(SecureAdminMixin, UserAdmin):
         
         super().save_model(request, obj, form, change)
 
+    def formfield_for_manytomany(self, db_field, request, **kwargs):
+        from users.backends import PRIVILEGED_PERMISSION_CODENAMES
+        if (
+            db_field.name in ("user_permissions", "custom_permissions", "revoked_permissions")
+            and not request.user.is_superuser
+        ):
+            qs = kwargs.get("queryset")
+            if qs is None:
+                qs = db_field.related_model.objects.all()
+            kwargs["queryset"] = qs.exclude(codename__in=PRIVILEGED_PERMISSION_CODENAMES)
+        return super().formfield_for_manytomany(db_field, request, **kwargs)
+
+    def save_related(self, request, form, formsets, change):
+        from users.backends import PRIVILEGED_PERMISSION_CODENAMES
+        obj = form.instance
+        snapshot = {}
+        if not request.user.is_superuser and obj.pk:
+            for field_name in ("user_permissions", "custom_permissions", "revoked_permissions"):
+                if hasattr(obj, field_name):
+                    snapshot[field_name] = list(
+                        getattr(obj, field_name).filter(
+                            codename__in=PRIVILEGED_PERMISSION_CODENAMES
+                        )
+                    )
+        super().save_related(request, form, formsets, change)
+        if not request.user.is_superuser:
+            for field_name in ("user_permissions", "custom_permissions", "revoked_permissions"):
+                if hasattr(obj, field_name):
+                    manager = getattr(obj, field_name)
+                    # إزالة أي صلاحية حرجة تم حقنها عبر التلاعب بالطلب
+                    injected = manager.filter(codename__in=PRIVILEGED_PERMISSION_CODENAMES)
+                    if injected.exists():
+                        manager.remove(*injected)
+                    # إعادة الصلاحيات الحرجة التي كانت ممنوحة مسبقاً من المدير العام
+                    preserved = snapshot.get(field_name)
+                    if preserved:
+                        manager.add(*preserved)
+
 
 @admin.register(Role)
 class CustomRoleAdmin(SecureAdminMixin, admin.ModelAdmin):
@@ -210,6 +248,15 @@ class CustomRoleAdmin(SecureAdminMixin, admin.ModelAdmin):
         
         super().save_model(request, obj, form, change)
 
+    def formfield_for_manytomany(self, db_field, request, **kwargs):
+        from users.backends import PRIVILEGED_PERMISSION_CODENAMES
+        if db_field.name == "permissions":
+            qs = kwargs.get("queryset")
+            if qs is None:
+                qs = db_field.related_model.objects.all()
+            kwargs["queryset"] = qs.exclude(codename__in=PRIVILEGED_PERMISSION_CODENAMES)
+        return super().formfield_for_manytomany(db_field, request, **kwargs)
+
 
 @admin.register(ActivityLog)
 class ActivityLogAdmin(admin.ModelAdmin):
@@ -270,3 +317,12 @@ class SecureGroupAdminCustom(admin.ModelAdmin):
         """عدد الصلاحيات في المجموعة."""
         return obj.permissions.count()
     permissions_count.short_description = _("عدد الصلاحيات")
+
+    def formfield_for_manytomany(self, db_field, request, **kwargs):
+        from users.backends import PRIVILEGED_PERMISSION_CODENAMES
+        if db_field.name == "permissions":
+            qs = kwargs.get("queryset")
+            if qs is None:
+                qs = db_field.related_model.objects.all()
+            kwargs["queryset"] = qs.exclude(codename__in=PRIVILEGED_PERMISSION_CODENAMES)
+        return super().formfield_for_manytomany(db_field, request, **kwargs)

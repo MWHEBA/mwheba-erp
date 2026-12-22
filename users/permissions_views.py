@@ -71,6 +71,9 @@ def _get_arabic_permission_name(permission):
         'manage_pricing_settings': 'إدارة إعدادات وقواعد التسعير',
         'change_workorder_status': 'تغيير حالة أمر الشغل والإنتاج',
         'cancel_workorder': 'إلغاء أمر الشغل والإنتاج',
+
+        # System Critical Operations
+        'reset_system_transactions': 'تصفير وتفريغ الحركات التجريبية',
     }
     
     if codename in exact_custom_translations:
@@ -771,7 +774,11 @@ def user_permissions_detail(request, user_id):
     
     try:
         # Get business-relevant permissions
-        available_permissions = list(PermissionService.get_custom_permissions_only().select_related('content_type'))
+        available_permissions = list(
+            PermissionService.get_custom_permissions_only(
+                include_privileged=request.user.is_superuser
+            ).select_related('content_type')
+        )
         available_ids = {p.id for p in available_permissions}
         
         # Role permissions (including secondary roles and parent role hierarchy via bulk O(1) query)
@@ -1276,24 +1283,66 @@ def user_update_custom_permissions(request, user_id):
             raw_perms = data.get('permission_ids') if 'permission_ids' in data else data.get('permissions', [])
             
             # Fetch valid permissions (supports both integer IDs and string codenames)
+            from users.backends import PRIVILEGED_PERMISSION_CODENAMES
             valid_permissions = _resolve_permissions_from_input(raw_perms)
+            valid_permissions_list = list(valid_permissions)
+
+            raw_revoked = None
+            valid_revoked = []
+            if 'revoked_permission_ids' in data or 'revoked_permissions' in data:
+                raw_revoked = data.get('revoked_permission_ids') if 'revoked_permission_ids' in data else data.get('revoked_permissions', [])
+                valid_revoked = list(_resolve_permissions_from_input(raw_revoked))
+
+            # منع أي مستخدم غير Superuser من منح أو سحب الصلاحيات الحرجة
+            if not request.user.is_superuser:
+                has_priv_grant = any(p.codename in PRIVILEGED_PERMISSION_CODENAMES for p in valid_permissions_list)
+                has_priv_revoke = any(p.codename in PRIVILEGED_PERMISSION_CODENAMES for p in valid_revoked)
+                if has_priv_grant or has_priv_revoke:
+                    return JsonResponse({
+                        'success': False,
+                        'message': 'عفواً، منح أو سحب الصلاحيات الحرجة مقتصر على المدير العام (Superuser) فقط.'
+                    }, status=403)
+
+                # الحفاظ على الصلاحيات الحرجة الممنوحة مسبقاً من المدير العام عند تعديل باقي الصلاحيات
+                existing_priv_user_perms = list(
+                    user.user_permissions.filter(codename__in=PRIVILEGED_PERMISSION_CODENAMES)
+                )
+                existing_priv_custom_perms = list(
+                    user.custom_permissions.filter(codename__in=PRIVILEGED_PERMISSION_CODENAMES)
+                ) if hasattr(user, 'custom_permissions') else []
+                existing_priv_map = {p.id: p for p in (existing_priv_user_perms + existing_priv_custom_perms)}
+                merged_map = {p.id: p for p in valid_permissions_list}
+                merged_map.update(existing_priv_map)
+                final_user_permissions = list(merged_map.values())
+
+                # الحفاظ على الصلاحيات الحرجة المحجوبة مسبقاً من المدير العام
+                if raw_revoked is not None and hasattr(user, 'revoked_permissions'):
+                    existing_priv_revoked = list(
+                        user.revoked_permissions.filter(codename__in=PRIVILEGED_PERMISSION_CODENAMES)
+                    )
+                    revoked_map = {p.id: p for p in valid_revoked}
+                    for p in existing_priv_revoked:
+                        revoked_map[p.id] = p
+                    final_revoked_permissions = list(revoked_map.values())
+                else:
+                    final_revoked_permissions = valid_revoked
+            else:
+                final_user_permissions = valid_permissions_list
+                final_revoked_permissions = valid_revoked
 
             # Old permissions for forensic diff
             old_custom_set = set(user.user_permissions.values_list('codename', flat=True))
             old_revoked_set = set(user.revoked_permissions.values_list('codename', flat=True)) if hasattr(user, 'revoked_permissions') else set()
 
             # Update user's custom_permissions and sync with standard user_permissions
-            user.user_permissions.set(valid_permissions)
+            user.user_permissions.set(final_user_permissions)
             if hasattr(user, 'custom_permissions'):
-                user.custom_permissions.set(valid_permissions)
+                user.custom_permissions.set(final_user_permissions)
 
             # Update revoked permissions if provided
-            valid_revoked = []
-            if 'revoked_permission_ids' in data or 'revoked_permissions' in data:
-                raw_revoked = data.get('revoked_permission_ids') if 'revoked_permission_ids' in data else data.get('revoked_permissions', [])
-                valid_revoked = _resolve_permissions_from_input(raw_revoked)
+            if raw_revoked is not None:
                 if hasattr(user, 'revoked_permissions'):
-                    user.revoked_permissions.set(valid_revoked)
+                    user.revoked_permissions.set(final_revoked_permissions)
 
             from users.services.permission_dependency import PermissionDependencyService
             PermissionDependencyService.auto_resolve_dependencies_for_user(user)
@@ -1310,8 +1359,11 @@ def user_update_custom_permissions(request, user_id):
             # Clear cached permissions in all tiers
             if hasattr(user, '_cached_permissions'):
                 delattr(user, '_cached_permissions')
+            if hasattr(user, '_cached_user_permissions'):
+                delattr(user, '_cached_user_permissions')
             from users.services.permission_cache import PermissionCacheService
             PermissionCacheService.invalidate_user_cache(user.id)
+            PermissionService._get_cached_user_permissions.cache_clear()
 
             # Log to AuditService (Forensic Audit Trail)
             from governance.services.audit_service import AuditService
@@ -1339,21 +1391,23 @@ def user_update_custom_permissions(request, user_id):
                     'description': f'تحديث الصلاحيات للمستخدم {user.get_full_name() or user.username}',
                     'target_user_id': user.id,
                     'target_user_name': user.get_full_name() or user.username,
-                    'custom_permissions_count': valid_permissions.count(),
-                    'revoked_permissions_count': len(valid_revoked),
+                    'custom_permissions_count': len(final_user_permissions),
+                    'revoked_permissions_count': len(final_revoked_permissions),
                     'added_permissions': added_perms,
                     'removed_permissions': removed_perms,
                     'added_revoked': added_revoked,
                     'removed_revoked': removed_revoked,
-                    'permission_ids': list(valid_permissions.values_list('id', flat=True))
+                    'permission_ids': [p.id for p in final_user_permissions]
                 }
             )
             
             return JsonResponse({
                 'success': True,
                 'message': f'تم تحديث الصلاحيات الإضافية للمستخدم "{user.get_full_name() or user.username}" بنجاح',
-                'custom_permissions_count': valid_permissions.count(),
-                'total_custom_available': PermissionService.get_custom_permissions_only().count()
+                'custom_permissions_count': len(final_user_permissions),
+                'total_custom_available': PermissionService.get_custom_permissions_only(
+                    include_privileged=request.user.is_superuser
+                ).count()
             })
             
         except json.JSONDecodeError:

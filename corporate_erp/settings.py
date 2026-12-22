@@ -70,6 +70,9 @@ SECRET_KEY = env("SECRET_KEY")
 # SECURITY WARNING: don't run with debug turned on in production!
 DEBUG = env.bool("DEBUG", default=False)
 
+# Kill switch for irreversible system reset of transactional records
+ALLOW_SYSTEM_RESET = env.bool("ALLOW_SYSTEM_RESET", default=DEBUG)
+
 # Testing environment detection
 TESTING = 'test' in sys.argv or 'pytest' in sys.modules or env.bool("TESTING", default=False)
 

@@ -3,10 +3,26 @@ from django.contrib.auth import get_user_model
 from django.db.models import Q
 
 
+PRIVILEGED_PERMISSIONS = frozenset({
+    "core.reset_system_transactions",
+})
+PRIVILEGED_PERMISSION_CODENAMES = frozenset(
+    perm.split(".")[-1] for perm in PRIVILEGED_PERMISSIONS
+)
+
+
+def is_privileged_permission(perm: str) -> bool:
+    """التحقق إذا كانت الصلاحية من الصلاحيات الحرجة التي لا يجوز تجاوزها بـ is_admin."""
+    if not perm:
+        return False
+    return perm in PRIVILEGED_PERMISSIONS or perm in PRIVILEGED_PERMISSION_CODENAMES
+
+
 class EmailOrUsernameModelBackend(ModelBackend):
     """
     Backend لمصادقة المستخدم سواء باستخدام اسم المستخدم أو البريد الإلكتروني (غير حساس لحالة الأحرف).
     Authenticates against settings.AUTH_USER_MODEL using either username or email.
+    مخصص للمصادقة فقط (Authentication-Only) لمنع تجاوز RolePermissionBackend.
     """
 
     def authenticate(self, request, username=None, password=None, **kwargs):
@@ -30,6 +46,21 @@ class EmailOrUsernameModelBackend(ModelBackend):
             UserModel().set_password(password)
 
         return None
+
+    def get_user_permissions(self, user_obj, obj=None):
+        return set()
+
+    def get_group_permissions(self, user_obj, obj=None):
+        return set()
+
+    def get_all_permissions(self, user_obj, obj=None):
+        return set()
+
+    def has_perm(self, user_obj, perm, obj=None):
+        return False
+
+    def has_module_perms(self, user_obj, app_label):
+        return False
 
 
 from django.core.cache import cache
@@ -80,6 +111,15 @@ class RolePermissionBackend(ModelBackend):
             else:
                 perms = set()
 
+            if hasattr(user_obj, 'groups'):
+                group_perms = Permission.objects.filter(
+                    group__user=user_obj
+                ).values_list('content_type__app_label', 'codename')
+                perms.update(f"{app}.{code}" for app, code in group_perms)
+
+            # الصلاحيات الحرجة لا تُورَّث أبداً من أي دور أو مجموعة
+            perms.difference_update(PRIVILEGED_PERMISSIONS)
+
             user_obj._cached_group_permissions = perms
         return user_obj._cached_group_permissions
 
@@ -109,9 +149,9 @@ class RolePermissionBackend(ModelBackend):
         if hasattr(user_obj, '_cached_permissions'):
             return user_obj._cached_permissions
 
-        # 2. للمدير والسوبر يوزر: استرجاع الصلاحيات دون كويريز ثقيلة متكررة
+        # 2. للمدير العام والسوبر يوزر: استرجاع الصلاحيات دون كويريز ثقيلة متكررة
         if user_obj.is_superuser or getattr(user_obj, 'is_admin', False):
-            # كاش الـ Admin / Superuser
+            # كاش الـ Admin / Superuser (لا يتم تعديله أبداً في مكانه)
             admin_cache_key = "all_system_permissions_set"
             all_perms = cache.get(admin_cache_key)
             if all_perms is None:
@@ -120,7 +160,20 @@ class RolePermissionBackend(ModelBackend):
                     for p in Permission.objects.select_related('content_type').all()
                 }
                 cache.set(admin_cache_key, all_perms, 3600)
-            user_obj._cached_permissions = all_perms
+            if user_obj.is_superuser:
+                user_obj._cached_permissions = all_perms
+            else:
+                # الـ is_admin (غير superuser) لا يرث الصلاحيات الحرجة تلقائياً
+                revoked_set = set()
+                if hasattr(user_obj, 'revoked_permissions'):
+                    revoked_set = {
+                        f"{app}.{code}"
+                        for app, code in user_obj.revoked_permissions.values_list('content_type__app_label', 'codename')
+                    }
+                explicit_privileged = (
+                    self.get_user_permissions(user_obj, obj) & PRIVILEGED_PERMISSIONS
+                ) - revoked_set
+                user_obj._cached_permissions = (all_perms - PRIVILEGED_PERMISSIONS) | explicit_privileged
             return user_obj._cached_permissions
 
         # 3. فحص كاش السيرفر (Tier-2 Cache) للمستخدم العادي
@@ -155,7 +208,11 @@ class RolePermissionBackend(ModelBackend):
     def has_perm(self, user_obj, perm, obj=None):
         if not user_obj.is_authenticated or not user_obj.is_active:
             return False
-        if user_obj.is_superuser or getattr(user_obj, 'is_admin', False):
+        if user_obj.is_superuser:
+            return True
+        if getattr(user_obj, 'is_admin', False):
+            if is_privileged_permission(perm):
+                return perm in self.get_all_permissions(user_obj, obj)
             return True
 
         user_perms = self.get_all_permissions(user_obj, obj)
