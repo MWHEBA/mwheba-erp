@@ -198,13 +198,12 @@
    - تم حذف الـ `app.conf.update(...)` من `corporate_erp/celery.py` ليكون `corporate_erp/settings.py` هو مصدر الحقيقة الوحيد (SSOT) لـ `CELERY_BROKER_URL` و`CELERY_RESULT_BACKEND` و`CELERY_TASK_ALWAYS_EAGER` و`CELERY_TASK_ROUTES` و`CELERY_BEAT_SCHEDULE`.
    - تمت إضافة حماية ضد القيم الفاضية في `.env` (`CELERY_BROKER_URL=`) مع fallback آمن، وتفعيل تحذير نشر (`governance.W001`) في `manage.py check --deploy`، وإضافة `default,hr,maintenance` لأمر تشغيل الـ Worker وتوثيق Cron Jobs للاستضافة المشتركة في `DEPLOYMENT_GUIDE.md`.
 
-4. **ملفات موديول شديدة الضخامة (Maintainability Risk):**
-   - `real_estate/models/finishing.py`: ~136 KB (1,678 سطر / 59 موديل في ملف واحد).
-   - `real_estate/models/contractor.py`: ~119 KB (2,401 سطر / 27 موديل في ملف واحد).
-   - `real_estate/services/accounting_service.py`: ~100 KB (2,132 سطر).
-   - `real_estate/services/contractor_service.py`: ~93 KB (1,768 سطر).
-   - `real_estate/views/engineering_views.py`: ~92 KB.
-   هذا الحجم يرفع تكلفة الصيانة واحتمالية تعارض التعديلات ويصعّب التدقيق والمراجعة.
+4. **~~ملفات موديول شديدة الضخامة (Maintainability Risk)~~ (تمت معالجة ملفات الخدمات والعروض 2026-12-27):**
+   - تم تفكيك الملفات الثلاثة المتضخمة متعددة المجالات إلى حزم فرعية متوازنة مع Facades صريحة (Explicit Named Imports + `__all__`) وتوافق عكسي 100% واختبار تطابق دائم (`real_estate/tests/test_modularization_facade_parity.py`):
+     - `real_estate/views/engineering_views.py` (1,977 سطر) ← 6 وحدات تحت `real_estate/views/engineering/` (`variations`, `snags`, `site_matrix`, `site_reports`, `wbs_and_evm`, `milestone_alerts`).
+     - `real_estate/services/contractor_service.py` (1,768 سطر) ← `exceptions.py` + 5 Mixins تحت `real_estate/services/contractor/` (`base`, `certificate_posting`, `certificate_workflow`, `retention_and_settlement`, `backcharges`).
+     - `real_estate/services/accounting_service.py` (2,132 سطر) ← 6 Mixins تحت `real_estate/services/accounting/` (`base`, `booking_accounting`, `refund_accounting`, `contract_installment_accounting`, `revenue_and_costing_accounting`, `resale_and_infra_accounting`).
+   - *خارج النطاق عمداً:* تم إبقاء `real_estate/models/finishing.py` (~136 KB / 59 موديل) و`real_estate/models/contractor.py` (~119 KB / 27 موديل) بدون تقسيم لحماية `obj.__module__` (المستخدم في `real_estate/admin.py`) ومسارات Django Migrations، وكذلك `real_estate/services/booking_service.py` لأنه دورة حياة واحدة متماسكة.
 
 5. **عدم وجود خرائط API موثقة (REST/OpenAPI) خارج مسارات الـ AJAX الداخلية:**
    مسارات `/real-estate/api/...` الموجودة داخل `real_estate/urls.py` هي نقاط AJAX مخصصة لقوالب النظام (مثل الحجز السريع، التسعير، المراحل، التشطيب، EVM)، ولا يوجد فصل أو طبقة DRF مخصصة خارجها ضمن الموديول.
