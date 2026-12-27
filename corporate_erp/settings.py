@@ -822,9 +822,17 @@ ENABLE_BASIC_MONITORING = env("ENABLE_BASIC_MONITORING", default=True)
 # ==============================================================================
 # Celery settings for asynchronous task processing
 
-# Celery Broker Configuration
-CELERY_BROKER_URL = env("CELERY_BROKER_URL", default="redis://localhost:6379/0")
-CELERY_RESULT_BACKEND = env("CELERY_RESULT_BACKEND", default="redis://localhost:6379/1")
+# Celery Broker Configuration (safe against empty env values like CELERY_BROKER_URL=)
+_raw_celery_broker = (env("CELERY_BROKER_URL", default="") or "").strip()
+_raw_redis_url = (env("REDIS_URL", default="") or "").strip()
+CELERY_BROKER_URL = _raw_celery_broker or _raw_redis_url or (
+    "memory://" if DEBUG else "redis://localhost:6379/0"
+)
+
+_raw_celery_backend = (env("CELERY_RESULT_BACKEND", default="") or "").strip()
+CELERY_RESULT_BACKEND = _raw_celery_backend or (
+    "django-db" if DEBUG else "redis://localhost:6379/1"
+)
 
 # Celery Task Configuration
 CELERY_TASK_SERIALIZER = 'json'
@@ -886,6 +894,10 @@ CELERY_BROKER_TRANSPORT_OPTIONS = {
 
 # Task routing for different queues
 CELERY_TASK_ROUTES = {
+    'customer.tasks.send_payment_notification': {'queue': 'notifications'},
+    'customer.tasks.generate_payment_report': {'queue': 'reports'},
+    'financial.tasks.process_accounting_integration': {'queue': 'accounting'},
+    'financial.tasks.bulk_process_settlements': {'queue': 'bulk_processing'},
     'hr.tasks.process_biometric_logs_task': {'queue': 'hr'},
     'hr.tasks.cleanup_old_biometric_logs': {'queue': 'maintenance'},
     'financial.tasks.generate_financial_report': {'queue': 'reports'},
@@ -914,6 +926,10 @@ CELERY_TASK_QUEUES = {
         'exchange': 'bulk_processing',
         'routing_key': 'bulk_processing',
     },
+    'hr': {
+        'exchange': 'hr',
+        'routing_key': 'hr',
+    },
     'maintenance': {
         'exchange': 'maintenance',
         'routing_key': 'maintenance',
@@ -933,8 +949,20 @@ MIGRATION_FLAGS = {
     'BUNDLE_ALTERNATIVES_ENABLED': True,
 }
 
-# Merge biometric tasks into the existing CELERY_BEAT_SCHEDULE (don't redefine)
+# Merge financial settlement, biometric, and real estate tasks into CELERY_BEAT_SCHEDULE (don't redefine)
 CELERY_BEAT_SCHEDULE.update({
+    'retry-failed-settlements': {
+        'task': 'financial.tasks.retry_failed_settlements',
+        'schedule': 300.0,
+    },
+    'cleanup-old-audit-logs': {
+        'task': 'financial.tasks.cleanup_old_audit_logs',
+        'schedule': 86400.0,
+    },
+    'generate-daily-settlement-report': {
+        'task': 'financial.tasks.generate_daily_settlement_report',
+        'schedule': 3600.0,
+    },
     'process-biometric-logs': {
         'task': 'hr.tasks.process_biometric_logs_task',
         'schedule': 300.0,  # Every 5 minutes

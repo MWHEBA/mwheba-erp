@@ -15,6 +15,21 @@ from real_estate.models import BookingCancellationSettlement, RefundDisbursement
 logger = logging.getLogger(__name__)
 
 
+def _is_real_estate_module_enabled() -> bool:
+    """
+    حارس التحقق من تفعيل موديول العقارات قبل مزامنة حركات الشيكات
+    (متطابق مع سلوك real_estate/tasks.py لتجنب كسر البيئات غير المزروعة بـ SystemModule).
+    """
+    try:
+        from core.models import SystemModule
+        mod = SystemModule.objects.filter(code='real_estate').first()
+        if mod is not None:
+            return bool(mod.is_enabled)
+        return True
+    except Exception:
+        return True
+
+
 @receiver(post_save, sender=ChequeActionLog)
 def sync_refund_cheque_lifecycle(sender, instance, created, **kwargs):
     """
@@ -27,6 +42,10 @@ def sync_refund_cheque_lifecycle(sender, instance, created, **kwargs):
 
     cheque = instance.cheque
     if not cheque or cheque.purpose != ChequePurpose.CUSTOMER_REFUND:
+        return
+
+    if not _is_real_estate_module_enabled():
+        logger.info("⏭️ تم تخطي مزامنة شيك الاسترداد العقاري: موديول العقارات غير مفعل.")
         return
 
     payment = RefundDisbursementPayment.objects.filter(cheque_id=cheque.id).first()

@@ -14,3 +14,5 @@ from . import service_views
 from . import operations_views
 from . import report_views
 from . import finishing_views
+from . import assignment_views
+from . import infrastructure_views

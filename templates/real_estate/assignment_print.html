@@ -1,0 +1,53 @@
+{% load i18n humanize %}
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="utf-8">
+  <title>{{ endorsement.assignment_number }} - {% trans "ملحق تنازل ونقل ملكية" %}</title>
+  <style>
+    body { font-family: inherit; margin: 24px; color: var(--bs-dark); background: var(--bs-body-bg); }
+    .doc-box { border: 1px solid var(--bs-border-color); padding: 20px; margin-bottom: 16px; }
+    table { width: 100%; border-collapse: collapse; margin-top: 12px; }
+    th, td { border: 1px solid var(--bs-border-color); padding: 8px 10px; text-align: right; }
+    @media print { .no-print { display: none; } }
+  </style>
+</head>
+<body>
+  <div class="no-print" style="margin-bottom: 16px;">
+    <button onclick="window.print()">{% trans "طباعة" %}</button>
+  </div>
+  <div class="doc-box">
+    <h2>{% trans "ملحق تنازل عن عقد بيع ونقل ملكية" %}</h2>
+    <p><strong>{% trans "رقم الملحق:" %}</strong> {{ endorsement.assignment_number }}</p>
+    <p><strong>{% trans "تاريخ التنازل:" %}</strong> {{ endorsement.assignment_date|date:"Y-m-d" }}</p>
+    <p><strong>{% trans "الحالة:" %}</strong> {{ endorsement.get_status_display }}</p>
+    <table>
+      <tr>
+        <th>{% trans "رقم العقد" %}</th>
+        <td>{{ endorsement.contract.contract_number }}</td>
+        <th>{% trans "الوحدة" %}</th>
+        <td>{{ endorsement.contract.unit.unit_code }}</td>
+      </tr>
+      <tr>
+        <th>{% trans "المتنازل (الطرف الأول)" %}</th>
+        <td>{{ endorsement.assignor_customer.name }}</td>
+        <th>{% trans "المتنازل إليه (الطرف الثاني)" %}</th>
+        <td>{{ endorsement.assignee_customer.name }}</td>
+      </tr>
+      <tr>
+        <th>{% trans "قيمة العقد الأصلي" %}</th>
+        <td>{{ endorsement.original_contract_price|floatformat:2|intcomma }}</td>
+        <th>{% trans "المسدد المنقول" %}</th>
+        <td>{{ endorsement.paid_amount_at_assignment|floatformat:2|intcomma }}</td>
+      </tr>
+      <tr>
+        <th>{% trans "الرصيد المتبقي" %}</th>
+        <td>{{ endorsement.remaining_balance_at_assignment|floatformat:2|intcomma }}</td>
+        <th>{% trans "الرسوم الإدارية" %}</th>
+        <td>{{ endorsement.administrative_fee|floatformat:2|intcomma }} ({{ endorsement.get_fee_payer_display }})</td>
+      </tr>
+    </table>
+    <p style="margin-top: 16px;"><strong>{% trans "بصمة التحقق الرقمية (SHA-256):" %}</strong> <code>{{ endorsement.verification_token }}</code></p>
+  </div>
+</body>
+</html>

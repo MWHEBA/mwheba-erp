@@ -263,3 +263,20 @@ def test_management_commands_and_celery_beat_schedule(automation_setup):
     )
     output_text = out.getvalue()
     assert "تم إصدار 1 إشعار" in output_text
+
+
+def test_celery_ssot_configuration_matches_django_settings():
+    from django.conf import settings
+
+    assert settings.CELERY_BROKER_URL
+    assert celery_app.conf.broker_url == settings.CELERY_BROKER_URL
+    assert celery_app.conf.task_always_eager == settings.CELERY_TASK_ALWAYS_EAGER
+
+    schedule = celery_app.conf.beat_schedule
+    for expected_key in (
+        'real-estate-nightly-booking-sweeper',
+        'real-estate-installment-escalation-radar',
+        'process-biometric-logs',
+        'retry-failed-settlements',
+    ):
+        assert expected_key in schedule, f"Missing beat task '{expected_key}' in celery_app.conf.beat_schedule"

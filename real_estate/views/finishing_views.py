@@ -42,6 +42,7 @@ from real_estate.models import (
     PlasterMoistureInspectionRecord,
     FinishingSecureLockUpRecord,
     FinishingMaterialRequisition,
+    FinishingCancellationSettlement,
 )
 from real_estate.services.finishing_service import (
     FinishingPricingService,
@@ -53,6 +54,8 @@ from real_estate.services.finishing_inspection_service import (
 )
 from real_estate.services.finishing_financial_service import (
     FinishingFinancialService,
+    FinishingAsBuiltTrueUpService,
+    FinishingCancellationService,
     FinishingStoreRequisitionService,
     FinishingMaterialReturnService,
 )
@@ -398,8 +401,9 @@ class FinishingCatalogView(LoginRequiredMixin, SmartPermissionRequiredMixin, Tem
 # AJAX Action Endpoints
 # ==============================================================================
 
-class ApiFinishingStageTransitionView(LoginRequiredMixin, View):
+class ApiFinishingStageTransitionView(LoginRequiredMixin, SmartPermissionRequiredMixin, View):
     """انتقال مرحلة أمر التشطيب محوكماً مع صمامات الأمان"""
+    permission_required = 'real_estate.change_unitfinishingorder'
 
     def post(self, request, pk):
         if not request.user.has_perm('real_estate.change_unitfinishingorder'):
@@ -427,8 +431,9 @@ class ApiFinishingStageTransitionView(LoginRequiredMixin, View):
             return JsonResponse({'success': False, 'message': str(e)}, status=500)
 
 
-class ApiRecordHydrostaticTestView(LoginRequiredMixin, View):
+class ApiRecordHydrostaticTestView(LoginRequiredMixin, SmartPermissionRequiredMixin, View):
     """تسجيل محضر اختبار كبس أو غمر العزل المائي للفراغ المبتل"""
+    permission_required = 'real_estate.change_unitfinishingorder'
 
     def post(self, request, pk):
         if not request.user.has_perm('real_estate.change_unitfinishingorder'):
@@ -514,8 +519,9 @@ class FinishingOrderWizardView(LoginRequiredMixin, SmartPermissionRequiredMixin,
         return context
 
 
-class ApiAddFinishingOrderItemView(LoginRequiredMixin, View):
+class ApiAddFinishingOrderItemView(LoginRequiredMixin, SmartPermissionRequiredMixin, View):
     """إضافة بند مقايسة مسعر لأمر التشطيب مع إعادة احتساب التسعير الميداني"""
+    permission_required = 'real_estate.change_unitfinishingorder'
 
     def post(self, request, pk):
         if not request.user.has_perm('real_estate.change_unitfinishingorder'):
@@ -608,8 +614,9 @@ class ApiAddFinishingOrderItemView(LoginRequiredMixin, View):
         })
 
 
-class ApiDeleteFinishingOrderItemView(LoginRequiredMixin, View):
+class ApiDeleteFinishingOrderItemView(LoginRequiredMixin, SmartPermissionRequiredMixin, View):
     """حذف بند من مقايسة أمر التشطيب وإعادة حساب التسعير"""
+    permission_required = 'real_estate.change_unitfinishingorder'
 
     def post(self, request, pk, item_id):
         if not request.user.has_perm('real_estate.change_unitfinishingorder'):
@@ -637,8 +644,9 @@ class ApiDeleteFinishingOrderItemView(LoginRequiredMixin, View):
         })
 
 
-class ApiGenerateFinishingInstallmentsView(LoginRequiredMixin, View):
+class ApiGenerateFinishingInstallmentsView(LoginRequiredMixin, SmartPermissionRequiredMixin, View):
     """توليد خطة أقساط التشطيب المستقلة بمرونة (عدد ودورية الأقساط)"""
+    permission_required = 'real_estate.change_unitfinishingorder'
 
     def post(self, request, pk):
         if not request.user.has_perm('real_estate.change_unitfinishingorder'):
@@ -677,4 +685,150 @@ class ApiGenerateFinishingInstallmentsView(LoginRequiredMixin, View):
             return JsonResponse({'success': False, 'message': str(e.message if hasattr(e, 'message') else e)}, status=400)
         except Exception as e:
             logger.exception("Error generating segregated finishing installment plan")
+            return JsonResponse({'success': False, 'message': str(e)}, status=500)
+
+
+class ApiFinishingPostAccrualView(LoginRequiredMixin, SmartPermissionRequiredMixin, View):
+    """ترحيل قيد استحقاق إيرادات وضريبة مقايسة التشطيب (IFRS 15) عبر AccountingGateway"""
+    permission_required = 'real_estate.change_unitfinishingorder'
+
+    def post(self, request, pk):
+        order = get_object_or_404(UnitFinishingOrder, pk=pk)
+        try:
+            entry, tax_amount = FinishingFinancialService.create_accrual_journal_entry(
+                order=order,
+                user=request.user,
+            )
+            return JsonResponse({
+                'success': True,
+                'message': _(f"تم ترحيل قيد الاستحقاق المحاسبي رقم {entry.number} بنجاح."),
+                'journal_entry_number': entry.number,
+                'table_tax_amount': str(tax_amount),
+            })
+        except ValidationError as e:
+            msg = e.messages[0] if getattr(e, 'messages', None) else str(e)
+            return JsonResponse({'success': False, 'message': msg}, status=400)
+        except Exception as e:
+            logger.exception("Error posting finishing accrual journal entry")
+            return JsonResponse({'success': False, 'message': str(e)}, status=500)
+
+
+class ApiFinishingRecordDepositView(LoginRequiredMixin, SmartPermissionRequiredMixin, View):
+    """تسجيل دفعة مقدمة لأمر التشطيب وترحيلها عبر AccountingGateway"""
+    permission_required = 'real_estate.change_unitfinishingorder'
+
+    def post(self, request, pk):
+        order = get_object_or_404(UnitFinishingOrder, pk=pk)
+        try:
+            payment_amount = parse_decimal_input(request.POST.get('payment_amount'), min_val=Decimal('0.01'))
+            receipt_date_str = (request.POST.get('receipt_date') or '').strip()
+            receipt_date = (
+                timezone.datetime.strptime(receipt_date_str, '%Y-%m-%d').date()
+                if receipt_date_str else None
+            )
+            target_bank_account_number = (request.POST.get('target_bank_account_number') or '').strip() or None
+            notes = (request.POST.get('notes') or '').strip()
+
+            deposit = FinishingFinancialService.record_advance_deposit(
+                order=order,
+                payment_amount=payment_amount,
+                receipt_date=receipt_date,
+                target_bank_account_number=target_bank_account_number,
+                user=request.user,
+                notes=notes,
+            )
+            return JsonResponse({
+                'success': True,
+                'message': _(f"تم تسجيل الدفعة المقدمة رقم {deposit.receipt_number} بنجاح."),
+                'receipt_number': deposit.receipt_number,
+                'journal_entry_number': deposit.journal_entry.number if deposit.journal_entry else None,
+            })
+        except (ValidationError, InvalidOperation, ValueError) as e:
+            msg = e.messages[0] if isinstance(e, ValidationError) and getattr(e, 'messages', None) else str(e)
+            return JsonResponse({'success': False, 'message': msg}, status=400)
+        except Exception as e:
+            logger.exception("Error recording finishing advance deposit")
+            return JsonResponse({'success': False, 'message': str(e)}, status=500)
+
+
+class ApiFinishingAsBuiltReconcileView(LoginRequiredMixin, SmartPermissionRequiredMixin, View):
+    """تسوية وتصفية الحصر الميداني الفعلي (As-Built True-Up) لأمر التشطيب"""
+    permission_required = 'real_estate.change_unitfinishingorder'
+
+    def post(self, request, pk):
+        order = get_object_or_404(UnitFinishingOrder, pk=pk)
+        try:
+            actual_total = parse_decimal_input(request.POST.get('actual_as_built_total'), min_val=Decimal('0.00'))
+            recon = FinishingAsBuiltTrueUpService.reconcile_as_built_quantities(
+                order=order,
+                actual_as_built_total=actual_total,
+                user=request.user,
+            )
+            return JsonResponse({
+                'success': True,
+                'message': _(f"تم اعتماد تسوية الحصر الفعلي رقم {recon.reconciliation_number} بنجاح."),
+                'reconciliation_number': recon.reconciliation_number,
+                'variance_amount': str(recon.variance_amount),
+                'balancing_action': recon.balancing_action,
+            })
+        except (ValidationError, InvalidOperation, ValueError) as e:
+            msg = e.messages[0] if isinstance(e, ValidationError) and getattr(e, 'messages', None) else str(e)
+            return JsonResponse({'success': False, 'message': msg}, status=400)
+        except Exception as e:
+            logger.exception("Error reconciling finishing as-built quantities")
+            return JsonResponse({'success': False, 'message': str(e)}, status=500)
+
+
+class ApiFinishingCancelSettlementView(LoginRequiredMixin, SmartPermissionRequiredMixin, View):
+    """تسوية إلغاء أمر التشطيب مع حارس منع تكرار الإلغاء والتسوية"""
+    permission_required = 'real_estate.change_unitfinishingorder'
+
+    def post(self, request, pk):
+        order = get_object_or_404(UnitFinishingOrder, pk=pk)
+
+        # حارس منع التكرار لتفادي IntegrityError على رقم التسوية الثابت
+        if order.current_stage == 'CANCELLED' or FinishingCancellationSettlement.objects.filter(order=order).exists():
+            return JsonResponse({
+                'success': False,
+                'message': _('أمر التشطيب ملغي وتمت تسويته مسبقاً.'),
+            }, status=400)
+
+        try:
+            executed_demolition_cost = parse_decimal_input(
+                request.POST.get('executed_demolition_cost', '0.00'), default='0.00', min_val=Decimal('0.00')
+            )
+            custom_materials_scrap_cost = parse_decimal_input(
+                request.POST.get('custom_materials_scrap_cost', '0.00'), default='0.00', min_val=Decimal('0.00')
+            )
+            labor_costs_incurred = parse_decimal_input(
+                request.POST.get('labor_costs_incurred', '0.00'), default='0.00', min_val=Decimal('0.00')
+            )
+            earned_supervision_fee = parse_decimal_input(
+                request.POST.get('earned_supervision_fee', '0.00'), default='0.00', min_val=Decimal('0.00')
+            )
+            cancellation_reason = (request.POST.get('cancellation_reason') or '').strip()
+            if not cancellation_reason:
+                raise ValueError(_('سبب إلغاء أمر التشطيب مطلوب.'))
+
+            settlement = FinishingCancellationService.settle_order_cancellation(
+                order=order,
+                executed_demolition_cost=executed_demolition_cost,
+                custom_materials_scrap_cost=custom_materials_scrap_cost,
+                labor_costs_incurred=labor_costs_incurred,
+                earned_supervision_fee=earned_supervision_fee,
+                cancellation_reason=cancellation_reason,
+                user=request.user,
+            )
+            return JsonResponse({
+                'success': True,
+                'message': _(f"تمت تسوية إلغاء أمر التشطيب برقم {settlement.settlement_number} بنجاح."),
+                'settlement_number': settlement.settlement_number,
+                'net_refundable': str(settlement.net_refundable_to_client),
+                'shortfall': str(settlement.shortfall_due_from_client),
+            })
+        except (ValidationError, InvalidOperation, ValueError) as e:
+            msg = e.messages[0] if isinstance(e, ValidationError) and getattr(e, 'messages', None) else str(e)
+            return JsonResponse({'success': False, 'message': msg}, status=400)
+        except Exception as e:
+            logger.exception("Error settling finishing order cancellation")
             return JsonResponse({'success': False, 'message': str(e)}, status=500)

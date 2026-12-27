@@ -19,19 +19,19 @@
           <div class="row g-3">
             <div class="col-12 col-md-6">
               <label class="form-label fw-bold">{% trans "رقم المحضر الرسمي" %}</label>
-              <input type="text" name="protocol_reference" class="form-control" value="TERM-{% if contract %}{{ contract.contract_number }}{% endif %}" required>
+              {% if termination_form %}{{ termination_form.protocol_reference }}{% else %}<input type="text" name="protocol_reference" class="form-control" value="TERM-{% if contract %}{{ contract.contract_number }}{% endif %}" required>{% endif %}
             </div>
             <div class="col-12 col-md-6">
               <label class="form-label fw-bold">{% trans "تاريخ المحضر" %}</label>
-              <input type="date" name="survey_date" class="form-control" value="{% now 'Y-m-d' %}" required>
+              {% if termination_form %}{{ termination_form.survey_date }}{% else %}<input type="date" name="survey_date" class="form-control" value="{% now 'Y-m-d' %}" required>{% endif %}
             </div>
             <div class="col-12">
               <label class="form-label fw-bold">{% trans "سبب إنهاء العقد ومسوغاته" %}</label>
-              <textarea name="termination_reason" rows="3" class="form-control" placeholder="{% trans 'فسخ رضائي، سحب أعمال بسبب التأخر، اتفاق تصفية...' %}" required></textarea>
+              {% if termination_form %}{{ termination_form.termination_reason }}{% else %}<textarea name="termination_reason" rows="3" class="form-control" placeholder="{% trans 'فسخ رضائي، سحب أعمال بسبب التأخر، اتفاق تصفية...' %}" required></textarea>{% endif %}
             </div>
             <div class="col-12">
               <label class="form-label fw-bold">{% trans "حالة مخزن المشروع وتشوينات الموقع بعد الحصر المشترك" %}</label>
-              <textarea name="notes" rows="2" class="form-control" placeholder="{% trans 'بيان المواد التي تم استلامها وإدخالها لمخزن المشروع...' %}"></textarea>
+              {% if termination_form %}{{ termination_form.notes }}{% else %}<textarea name="notes" rows="2" class="form-control" placeholder="{% trans 'بيان المواد التي تم استلامها وإدخالها لمخزن المشروع...' %}"></textarea>{% endif %}
             </div>
           </div>
         </div>

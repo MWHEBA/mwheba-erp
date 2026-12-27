@@ -227,7 +227,7 @@ server {
 ; /etc/supervisor/conf.d/mwheba_celery.conf
 
 [program:mwheba_celery_worker]
-command=/var/www/mwheba_erp/venv/bin/celery -A corporate_erp worker -l info -Q notifications,reports,accounting,bulk_processing
+command=/var/www/mwheba_erp/venv/bin/celery -A corporate_erp worker -l info -Q default,notifications,reports,accounting,bulk_processing,hr,maintenance
 directory=/var/www/mwheba_erp
 user=www-data
 autostart=true
@@ -243,6 +243,15 @@ autostart=true
 autorestart=true
 redirect_stderr=true
 stdout_logfile=/var/log/mwheba_erp/celery_beat.log
+```
+
+**بديل الاستضافة المشتركة (cPanel Cron Jobs) لمهام القطاع العقاري بدون Celery Beat:**
+```bash
+# مكنسة الحجوزات العقارية المنتهية يومياً الساعة 01:00 صباحاً
+0 1 * * * cd /path/to/mwheba_erp && /path/to/venv/bin/python manage.py sweep_expired_unit_bookings
+
+# رادار تنبيهات الأقساط والتصعيد القانوني يومياً الساعة 08:00 صباحاً
+0 8 * * * cd /path/to/mwheba_erp && /path/to/venv/bin/python manage.py run_real_estate_escalation_radar
 ```
 
 ---

@@ -1,0 +1,118 @@
+{% extends "base.html" %}
+{% load static %}
+{% load i18n %}
+{% load humanize %}
+
+{% block title %}{% trans "إنشاء محضر توزيع تكاليف بنية تحتية" %}{% endblock %}
+
+{% block content %}
+<div class="container-fluid">
+  {% include "shared/page_header.html" %}
+
+  <div class="section-container">
+    <h5 class="section-title mb-3"><i class="fas fa-sitemap me-2"></i>{% trans "بيانات محضر توزيع التكاليف" %}</h5>
+    <div class="card border shadow-sm">
+      <div class="card-body p-4">
+        <form method="post">
+          {% csrf_token %}
+          <div class="row g-3 mb-4">
+            <div class="col-12 col-md-4">
+              <label class="form-label fw-bold">{% trans "أصل البنية التحتية" %}</label>
+              <select name="infrastructure_asset_id" class="form-select select2-filter" required>
+                <option value="">{% trans "اختر المحطة..." %}</option>
+                {% for asset in assets %}
+                <option value="{{ asset.pk }}" {% if form_data.infrastructure_asset_id == asset.pk|stringformat:"s" %}selected{% endif %}>
+                  {{ asset.code }} — {{ asset.name }} ({% trans "المتاح:" %} {{ asset.remaining_wip_cost|floatformat:2|intcomma }})
+                </option>
+                {% endfor %}
+              </select>
+            </div>
+            <div class="col-12 col-md-4">
+              <label class="form-label fw-bold">{% trans "إجمالي المبلغ المراد توزيعه" %}</label>
+              <input type="number" step="0.01" min="0.01" name="total_amount" class="form-control"
+                     value="{{ form_data.total_amount|default:'' }}" required>
+            </div>
+            <div class="col-12 col-md-4">
+              <label class="form-label fw-bold">{% trans "معيار التوزيع" %}</label>
+              <select name="allocation_basis" class="form-select">
+                {% for val, label in allocation_basis_choices %}
+                <option value="{{ val }}" {% if form_data.allocation_basis == val %}selected{% endif %}>{{ label }}</option>
+                {% endfor %}
+              </select>
+            </div>
+            <div class="col-12">
+              <label class="form-label fw-bold">{% trans "ملاحظات" %}</label>
+              <textarea name="notes" rows="2" class="form-control">{{ form_data.notes|default:'' }}</textarea>
+            </div>
+          </div>
+
+          <h6 class="fw-bold mb-2">{% trans "المشروعات المستفيدة وقيم معيار التوزيع" %}</h6>
+          <div class="table-responsive border rounded mb-3">
+            <table class="table align-middle mb-0" id="beneficiaryRowsTable">
+              <thead class="table-light">
+                <tr>
+                  <th>{% trans "المشروع المستفيد" %}</th>
+                  <th style="width: 240px;">{% trans "قيمة المعيار (مساحة / حمل)" %}</th>
+                  <th style="width: 80px;" class="text-center">{% trans "إجراء" %}</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr class="beneficiary-row">
+                  <td>
+                    <select name="project_ids[]" class="form-select form-select-sm" required>
+                      <option value="">{% trans "اختر المشروع..." %}</option>
+                      {% for p in projects %}
+                      <option value="{{ p.pk }}">{{ p.code }} — {{ p.name }}</option>
+                      {% endfor %}
+                    </select>
+                  </td>
+                  <td>
+                    <input type="number" step="0.01" min="0.01" name="metric_values[]" class="form-control form-control-sm" required>
+                  </td>
+                  <td class="text-center">
+                    <button type="button" class="btn btn-sm btn-outline-danger remove-row-btn" title="{% trans 'حذف' %}">
+                      <i class="fas fa-trash"></i>
+                    </button>
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+          <button type="button" class="btn btn-outline-primary btn-sm mb-3" id="addBeneficiaryRowBtn">
+            <i class="fas fa-plus me-1"></i>{% trans "إضافة مشروع مستفيد" %}
+          </button>
+
+          <div class="d-flex justify-content-end gap-2 mt-4 pt-3 border-top">
+            <a href="{% url 'real_estate:infrastructure_list' %}" class="btn btn-secondary px-3">{% trans "إلغاء" %}</a>
+            <button type="submit" class="btn btn-primary px-4 fw-bold">
+              <i class="fas fa-save me-1"></i>{% trans "حفظ مسودة المحضر" %}
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+document.addEventListener('DOMContentLoaded', function() {
+  const tbody = document.querySelector('#beneficiaryRowsTable tbody');
+  document.getElementById('addBeneficiaryRowBtn')?.addEventListener('click', function() {
+    const firstRow = tbody.querySelector('.beneficiary-row');
+    if (!firstRow) return;
+    const clone = firstRow.cloneNode(true);
+    clone.querySelectorAll('select, input').forEach(el => { el.value = ''; });
+    tbody.appendChild(clone);
+  });
+  tbody?.addEventListener('click', function(e) {
+    const btn = e.target.closest('.remove-row-btn');
+    if (!btn) return;
+    if (tbody.querySelectorAll('.beneficiary-row').length > 1) {
+      btn.closest('.beneficiary-row').remove();
+    }
+  });
+});
+</script>
+{% endblock %}

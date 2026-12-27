@@ -149,3 +149,72 @@ class TestPhase0ModuleToggleAndMiddleware:
         mod.save()
         ModuleAccessMiddleware.invalidate_cache()
         assert ModuleAccessMiddleware._is_module_enabled('real_estate') is False
+
+    def test_new_phase1_and_phase2_routes_blocked_when_real_estate_disabled(self):
+        """
+        التحقق من حظر المسارات الجديدة (التنازلات، البنية التحتية، وAPIs التشطيب المالية) عند تعطيل الموديول
+        """
+        SystemModule.objects.update_or_create(
+            code='real_estate',
+            defaults={'name_ar': 'التطوير العقاري', 'is_enabled': False}
+        )
+        ModuleAccessMiddleware.invalidate_cache()
+
+        for web_path in ('/real-estate/assignments/', '/real-estate/infrastructure/'):
+            req = self._prepare_request(self.factory.get(web_path))
+            res = self.middleware(req)
+            assert res.status_code == 302, f"Expected 302 for {web_path}, got {res.status_code}"
+
+        api_req = self._prepare_request(self.factory.post('/real-estate/api/finishing/orders/1/post-accrual/'))
+        api_res = self.middleware(api_req)
+        assert api_res.status_code == 403
+        assert json.loads(api_res.content)['error'] == 'MODULE_DISABLED'
+
+    def test_cheques_and_sale_routes_unaffected_when_real_estate_disabled(self):
+        """
+        تعطيل موديول العقارات لا يؤثر على مسارات الشيكات والمبيعات المفعلة
+        """
+        SystemModule.objects.update_or_create(
+            code='real_estate',
+            defaults={'name_ar': 'التطوير العقاري', 'is_enabled': False}
+        )
+        SystemModule.objects.update_or_create(
+            code='financial',
+            defaults={'name_ar': 'الإدارة المالية', 'is_enabled': True}
+        )
+        SystemModule.objects.update_or_create(
+            code='customers_sales',
+            defaults={'name_ar': 'العملاء والمبيعات', 'is_enabled': True}
+        )
+        ModuleAccessMiddleware.invalidate_cache()
+
+        for active_path in ('/cheques/', '/sales/'):
+            req = self._prepare_request(self.factory.get(active_path))
+            res = self.middleware(req)
+            assert res.status_code == 200, f"Expected 200 for {active_path}, got {res.status_code}"
+
+    def test_cheque_signal_skips_cleanly_when_real_estate_disabled(self, monkeypatch):
+        """
+        عند تعطيل موديول العقارات، يتخطى signal مزامنة الشيكات الاستعلام عن جداول العقارات تماماً
+        """
+        from types import SimpleNamespace
+        from cheques.models import ChequePurpose, ChequeStatus
+        from real_estate.models import RefundDisbursementPayment
+        from real_estate.receivers import sync_refund_cheque_lifecycle
+
+        SystemModule.objects.update_or_create(
+            code='real_estate',
+            defaults={'name_ar': 'التطوير العقاري', 'is_enabled': False}
+        )
+
+        def fail_if_queried(*args, **kwargs):
+            raise AssertionError("RefundDisbursementPayment should not be queried when real_estate is disabled")
+
+        monkeypatch.setattr(RefundDisbursementPayment.objects, "filter", fail_if_queried)
+
+        fake_log = SimpleNamespace(
+            cheque=SimpleNamespace(id=1, purpose=ChequePurpose.CUSTOMER_REFUND, cheque_number='CHK-001'),
+            to_status=ChequeStatus.CLEARED,
+            journal_entry_id=None,
+        )
+        sync_refund_cheque_lifecycle(sender=None, instance=fake_log, created=True)

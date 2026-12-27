@@ -245,6 +245,14 @@
                             </a>
                         </li>
                         {% endif %}
+                        {% if perms.real_estate.view_sharedinfrastructureasset or user.is_superuser %}
+                        <li>
+                            <a href="{% url 'real_estate:infrastructure_list' %}"
+                                class="submenu-link {% if active_submenu == 'infrastructure' %}active{% endif %}">
+                                <i class="fas fa-network-wired me-2"></i>{% trans "البنية التحتية المشتركة" %}
+                            </a>
+                        </li>
+                        {% endif %}
                     </ul>
                 </li>
                 {% endif %}
@@ -361,6 +369,14 @@
                             <a href="{% url 'real_estate:swap_list' %}"
                                 class="submenu-link {% if active_submenu == 'unit_swaps' %}active{% endif %}">
                                 <i class="fas fa-exchange-alt me-2"></i>{% trans "تبديل الوحدات" %}
+                            </a>
+                        </li>
+                        {% endif %}
+                        {% if perms.real_estate.view_contractassignmentendorsement or user.is_superuser %}
+                        <li>
+                            <a href="{% url 'real_estate:assignment_list' %}"
+                                class="submenu-link {% if active_submenu == 'assignments' %}active{% endif %}">
+                                <i class="fas fa-user-check me-2"></i>{% trans "التنازلات ونقل الملكية" %}
                             </a>
                         </li>
                         {% endif %}

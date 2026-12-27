@@ -15,19 +15,19 @@
           <div class="row g-3">
             <div class="col-12 col-md-6">
               <label class="form-label fw-bold">{% trans "رقم أمر التغيير" %}</label>
-              <input type="text" name="order_number" class="form-control" placeholder="VO-001" required>
+              {% if vo_form %}{{ vo_form.order_number }}{% else %}<input type="text" name="order_number" class="form-control" placeholder="VO-001" required>{% endif %}
             </div>
             <div class="col-12 col-md-6">
               <label class="form-label fw-bold">{% trans "تمديد المدة الزمنية (أيام)" %}</label>
-              <input type="number" name="time_extension_days" class="form-control" value="0" min="0">
+              {% if vo_form %}{{ vo_form.time_extension_days }}{% else %}<input type="number" name="time_extension_days" class="form-control" value="0" min="0">{% endif %}
             </div>
             <div class="col-12">
               <label class="form-label fw-bold">{% trans "المبرر الفني والهندسي لأمر التغيير" %}</label>
-              <textarea name="reason" rows="3" class="form-control" placeholder="{% trans 'اكتب أسباب التعديل أو الأعمال المستجدة...' %}" required></textarea>
+              {% if vo_form %}{{ vo_form.reason }}{% else %}<textarea name="reason" rows="3" class="form-control" placeholder="{% trans 'اكتب أسباب التعديل أو الأعمال المستجدة...' %}" required></textarea>{% endif %}
             </div>
             <div class="col-12">
               <label class="form-label fw-bold">{% trans "ملاحظات إضافية" %}</label>
-              <textarea name="notes" rows="2" class="form-control"></textarea>
+              {% if vo_form %}{{ vo_form.notes }}{% else %}<textarea name="notes" rows="2" class="form-control"></textarea>{% endif %}
             </div>
           </div>
         </div>

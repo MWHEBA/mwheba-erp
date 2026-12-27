@@ -188,15 +188,15 @@
    - تم إضافة Django System Check (`check_governance_allowlist_integrity`) وبوابة AST دائمة (`test_real_estate_gateway_ast_gate.py`) لمنع التجاوزات.
    - تم إخضاع `finishing_financial_service.py` بالكامل لكل من `AccountingGateway` و`role_registry` (أكواد فريدة `11245`, `41102`, `21325`, `21103`, `11175`) و`MovementService` (`out` / `return_in`).
 
-2. **فجوة واجهات أمامية (UI Coverage Gap) في التشطيبات والمقاولات:**
-   - في `finishing.py`: **46 من أصل 59 موديلاً** لا تُستدعى مباشرة في الـ views (معظمها سجلات فحص تخصصية أو نماذج متقدمة)، ما يعني أن المستخدم النهائي لا يملك شاشات مباشرة لمعظمها خارج Django Admin أو استدعاءات الخدمات.
-   - في `contractor.py`: **15 من أصل 27 موديلاً** غير مشار إليها مباشرة في `contractor_views.py` أو `contractor_contract_views.py`.
-   - وحدات backend بلا مسارات URL مستقلة في `real_estate/urls.py`: `ContractAssignmentEndorsement` (`assignment_service.py`) و`SharedInfrastructureAsset` / `SharedInfrastructureApportionment` (`infrastructure_service.py`) و`ProjectCostTrueUpService` (`true_up_service.py`).
+2. **~~فجوة واجهات أمامية (UI Coverage Gap) في التشطيبات والمقاولات~~ (تمت المعالجة 2026-12-27):**
+   - تم بناء واجهات ومسارات وروابط القائمة الجانبية للمحركات الثلاثة المعزولة: التنازل عن العقود ونقل الملكية (`assignment_views.py` + 4 قوالب مع حارس `APPROVED` واختيار حساب التحصيل)، البنية التحتية المشتركة وتوزيع تكاليفها (`infrastructure_views.py` + 4 قوالب)، والتسوية الختامية لتكلفة المشروع (`ProjectCostTrueUpService` داخل `project_detail.html`).
+   - تم استكمال الإجراءات المالية داخل `#finance-pane` في `finishing_order_detail.html` (قيد الاستحقاق IFRS 15، الدفعة المقدمة، تسوية As-Built، تسوية الإلغاء بحارس منع التكرار) + إغلاق ثغرة RBAC بإضافة `SmartPermissionRequiredMixin` لكل الـ AJAX endpoints في `finishing_views.py`.
+   - تم تسجيل جميع موديلات التشطيب والفحوصات الفنية الـ 58 في `real_estate/admin.py`.
+   - تم تنظيف تكرار (DRY) الـ 3 modals في `contractor_contract_detail.html` عبر `{% include %}` وحذف `contractor_lg_modal.html` الميت.
 
-3. **إعداد الوسيط الافتراضي في Celery:**
-   في `corporate_erp/celery.py`:
-   `broker_url=os.environ.get('CELERY_BROKER_URL', 'memory://')`
-   إذا لم يُضبط متغير البيئة `CELERY_BROKER_URL` في الإنتاج (مثل Redis)، فإن المهام المجدولة (مكنسة الحجوزات ورادار الأقساط) لن تعمل عبر workers منفصلين بشكل فعلي، وسيبقى تشغيلها معتمداً على أوامر الإدارة اليدوية (`sweep_expired_unit_bookings`, `run_real_estate_escalation_radar`).
+3. **~~إعداد الوسيط الافتراضي في Celery~~ (تمت المعالجة 2026-12-27):**
+   - تم حذف الـ `app.conf.update(...)` من `corporate_erp/celery.py` ليكون `corporate_erp/settings.py` هو مصدر الحقيقة الوحيد (SSOT) لـ `CELERY_BROKER_URL` و`CELERY_RESULT_BACKEND` و`CELERY_TASK_ALWAYS_EAGER` و`CELERY_TASK_ROUTES` و`CELERY_BEAT_SCHEDULE`.
+   - تمت إضافة حماية ضد القيم الفاضية في `.env` (`CELERY_BROKER_URL=`) مع fallback آمن، وتفعيل تحذير نشر (`governance.W001`) في `manage.py check --deploy`، وإضافة `default,hr,maintenance` لأمر تشغيل الـ Worker وتوثيق Cron Jobs للاستضافة المشتركة في `DEPLOYMENT_GUIDE.md`.
 
 4. **ملفات موديول شديدة الضخامة (Maintainability Risk):**
    - `real_estate/models/finishing.py`: ~136 KB (1,678 سطر / 59 موديل في ملف واحد).
@@ -209,5 +209,6 @@
 5. **عدم وجود خرائط API موثقة (REST/OpenAPI) خارج مسارات الـ AJAX الداخلية:**
    مسارات `/real-estate/api/...` الموجودة داخل `real_estate/urls.py` هي نقاط AJAX مخصصة لقوالب النظام (مثل الحجز السريع، التسعير، المراحل، التشطيب، EVM)، ولا يوجد فصل أو طبقة DRF مخصصة خارجها ضمن الموديول.
 
-6. **أوضاع تشغيل الموديول كـ monolith مترابط:**
-   رغم وجود `ModuleAccessMiddleware` لتعطيل `/real-estate/` وحارس داخل `tasks.py`، توجد استيرادات شرطية مباشرة من `sale/services/installment_engine.py` و`sale/services/contract_installment_binding_service.py` وSignal نشط في `real_estate/receivers.py` يربط `cheques` بـ `real_estate`. أي تعطيل للموديول يجب اختباره مع عمليات الشيكات والأقساط الحالية (موجود اختبار له في `test_phase0_module_toggle_and_middleware.py`).
+6. **~~أوضاع تشغيل الموديول كـ monolith مترابط~~ (تم التحقق والتأمين 2026-12-27):**
+   - تمت إضافة حارس `_is_real_estate_module_enabled()` داخل `real_estate/receivers.py` (`sync_refund_cheque_lifecycle`) لتخطي الاستعلام عن جداول العقارات عند تعطيل الموديول دون كسر البيئات غير المزروعة بـ `SystemModule`.
+   - تم توسيع `test_phase0_module_toggle_and_middleware.py` للتحقق من حظر المسارات الجديدة (التنازلات، البنية التحتية، وAPIs التشطيب المالية)، وعدم تأثر مسارات `cheques` و`sale`، وتخطي الـ signal بأمان عند التعطيل.

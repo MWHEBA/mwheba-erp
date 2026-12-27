@@ -1,0 +1,82 @@
+{% extends "base.html" %}
+{% load static %}
+{% load i18n %}
+
+{% block title %}{% trans "إنشاء ملحق تنازل ونقل ملكية" %}{% endblock %}
+
+{% block content %}
+<div class="container-fluid">
+  {% include "shared/page_header.html" %}
+
+  <div class="section-container">
+    <h5 class="section-title mb-3"><i class="fas fa-user-check me-2"></i>{% trans "بيانات ملحق التنازل عن العقد" %}</h5>
+    <div class="card border shadow-sm">
+      <div class="card-body p-4">
+        <form method="post">
+          {% csrf_token %}
+          <div class="row g-3">
+            <div class="col-12 col-md-6">
+              <label class="form-label fw-bold">{% trans "العقد العقاري الساري" %}</label>
+              <select name="contract_id" class="form-select select2-filter" required>
+                <option value="">{% trans "اختر العقد..." %}</option>
+                {% for c in contracts %}
+                <option value="{{ c.pk }}" {% if selected_contract_id == c.pk|stringformat:"s" %}selected{% endif %}>
+                  {{ c.contract_number }} — {{ c.unit.unit_code }} ({{ c.customer.name }})
+                </option>
+                {% endfor %}
+              </select>
+            </div>
+            <div class="col-12 col-md-6">
+              <label class="form-label fw-bold">{% trans "العميل المتنازل إليه (المشتري الجديد)" %}</label>
+              <select name="assignee_customer_id" class="form-select select2-filter" required>
+                <option value="">{% trans "اختر العميل الجديد..." %}</option>
+                {% for cust in customers %}
+                <option value="{{ cust.pk }}" {% if form_data.assignee_customer_id == cust.pk|stringformat:"s" %}selected{% endif %}>
+                  {{ cust.name }} {% if cust.code %}({{ cust.code }}){% endif %}
+                </option>
+                {% endfor %}
+              </select>
+            </div>
+
+            <div class="col-12 col-md-4">
+              <label class="form-label fw-bold">{% trans "نسبة الرسوم الإدارية (%)" %}</label>
+              <input type="number" step="0.01" min="0" max="100" name="administrative_fee_percentage"
+                     class="form-control" value="{{ form_data.administrative_fee_percentage|default:'2.50' }}" required>
+            </div>
+            <div class="col-12 col-md-4">
+              <label class="form-label fw-bold">{% trans "سعر التنازل المتفق عليه (اختياري)" %}</label>
+              <input type="number" step="0.01" min="0" name="resale_price"
+                     class="form-control" value="{{ form_data.resale_price|default:'' }}">
+            </div>
+            <div class="col-12 col-md-4">
+              <label class="form-label fw-bold">{% trans "الطرف الملزم برسوم التنازل" %}</label>
+              <select name="fee_payer" class="form-select">
+                {% for val, label in fee_payer_choices %}
+                <option value="{{ val }}" {% if form_data.fee_payer == val %}selected{% endif %}>{{ label }}</option>
+                {% endfor %}
+              </select>
+            </div>
+
+            <div class="col-12 col-md-4">
+              <label class="form-label fw-bold">{% trans "الحد الأدنى لنسبة السداد (%)" %}</label>
+              <input type="number" step="0.01" min="0" max="100" name="min_paid_percentage"
+                     class="form-control" value="{{ form_data.min_paid_percentage|default:'10.00' }}">
+            </div>
+            <div class="col-12 col-md-8">
+              <label class="form-label fw-bold">{% trans "ملاحظات الشؤون القانونية" %}</label>
+              <textarea name="notes" rows="2" class="form-control">{{ form_data.notes|default:'' }}</textarea>
+            </div>
+          </div>
+
+          <div class="d-flex justify-content-end gap-2 mt-4 pt-3 border-top">
+            <a href="{% url 'real_estate:assignment_list' %}" class="btn btn-secondary px-3">{% trans "إلغاء" %}</a>
+            <button type="submit" class="btn btn-primary px-4 fw-bold">
+              <i class="fas fa-save me-1"></i>{% trans "حفظ مسودة ملحق التنازل" %}
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}

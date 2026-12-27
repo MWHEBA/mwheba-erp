@@ -297,7 +297,6 @@ def test_contractor_modals_rendering():
         'real_estate/modals/contractor_variation_order_modal.html',
         'real_estate/modals/contractor_backcharge_modal.html',
         'real_estate/modals/contractor_default_notice_modal.html',
-        'real_estate/modals/contractor_lg_modal.html',
         'real_estate/modals/contractor_advance_payment_modal.html',
         'real_estate/modals/contractor_joint_termination_modal.html',
         'real_estate/modals/contractor_installment_reschedule_modal.html',

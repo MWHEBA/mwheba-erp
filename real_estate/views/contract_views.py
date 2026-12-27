@@ -171,6 +171,14 @@ class ContractDetailView(LoginRequiredMixin, SmartPermissionRequiredMixin, View)
                 'class': 'btn-outline-warning'
             })
 
+        if contract.status == 'ACTIVE' and (request.user.has_perm('real_estate.add_contractassignmentendorsement') or request.user.is_superuser):
+            header_buttons.append({
+                'url': f"{reverse('real_estate:assignment_create')}?contract={contract.pk}",
+                'text': _('تنازل عن العقد'),
+                'icon': 'fa-user-check',
+                'class': 'btn-outline-secondary'
+            })
+
         survey_adjustments = contract.survey_adjustments.all()
         payment_accounts = ChartOfAccounts.objects.filter(is_active=True).filter(
             Q(code__startswith='111') | Q(code__startswith='1020') | Q(is_cash_account=True) | Q(is_bank_account=True)

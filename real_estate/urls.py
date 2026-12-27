@@ -16,6 +16,8 @@ from real_estate.views import (
     operations_views,
     report_views,
     finishing_views,
+    assignment_views,
+    infrastructure_views,
 )
 
 app_name = 'real_estate'
@@ -29,6 +31,8 @@ urlpatterns = [
     path('projects/create/', project_views.ProjectCreateView.as_view(), name='project_create'),
     path('projects/<int:pk>/', project_views.ProjectDetailView.as_view(), name='project_detail'),
     path('projects/<int:pk>/edit/', project_views.ProjectUpdateView.as_view(), name='project_update'),
+    path('projects/<int:pk>/cost-true-up/preview/', project_views.ApiProjectCostTrueUpPreviewView.as_view(), name='api_project_cost_true_up_preview'),
+    path('projects/<int:pk>/cost-true-up/execute/', project_views.ProjectCostTrueUpExecuteView.as_view(), name='project_cost_true_up_execute'),
 
     # Visual Unit Matrix (المصفوفة المعمارية التفاعلية)
     path('projects/<int:project_id>/matrix/', matrix_views.ProjectMatrixView.as_view(), name='project_matrix'),
@@ -146,6 +150,21 @@ urlpatterns = [
     path('swaps/<int:pk>/execute/', operations_views.UnitSwapExecuteView.as_view(), name='swap_execute'),
     path('swaps/<int:pk>/print/', operations_views.UnitSwapOfficialPrintView.as_view(), name='swap_print'),
 
+    # Contract Assignments & Resale (التنازل عن العقود ونقل الملكية)
+    path('assignments/', assignment_views.ContractAssignmentListView.as_view(), name='assignment_list'),
+    path('assignments/create/', assignment_views.ContractAssignmentCreateView.as_view(), name='assignment_create'),
+    path('assignments/<int:pk>/', assignment_views.ContractAssignmentDetailView.as_view(), name='assignment_detail'),
+    path('assignments/<int:pk>/approve/', assignment_views.ContractAssignmentApproveView.as_view(), name='assignment_approve'),
+    path('assignments/<int:pk>/execute/', assignment_views.ContractAssignmentExecuteView.as_view(), name='assignment_execute'),
+    path('assignments/<int:pk>/print/', assignment_views.ContractAssignmentOfficialPrintView.as_view(), name='assignment_print'),
+
+    # Shared Infrastructure & Cost Apportionment (البنية التحتية المشتركة وتوزيع التكاليف)
+    path('infrastructure/', infrastructure_views.InfrastructureAssetListView.as_view(), name='infrastructure_list'),
+    path('infrastructure/assets/create/', infrastructure_views.InfrastructureAssetCreateView.as_view(), name='infrastructure_asset_create'),
+    path('infrastructure/apportionments/create/', infrastructure_views.InfrastructureApportionmentCreateView.as_view(), name='infrastructure_apportionment_create'),
+    path('infrastructure/apportionments/<int:pk>/', infrastructure_views.InfrastructureApportionmentDetailView.as_view(), name='infrastructure_apportionment_detail'),
+    path('infrastructure/apportionments/<int:pk>/post/', infrastructure_views.InfrastructureApportionmentPostView.as_view(), name='infrastructure_apportionment_post'),
+
     # AJAX APIs for Concurrency Booking & Details
     path('api/units/<int:unit_id>/', matrix_views.ApiUnitDetailView.as_view(), name='api_unit_detail'),
     path('api/units/<int:unit_id>/book/', matrix_views.ApiBookUnitView.as_view(), name='api_book_unit'),
@@ -179,6 +198,10 @@ urlpatterns = [
     path('api/finishing/orders/<int:pk>/items/add/', finishing_views.ApiAddFinishingOrderItemView.as_view(), name='api_add_finishing_order_item'),
     path('api/finishing/orders/<int:pk>/items/<int:item_id>/delete/', finishing_views.ApiDeleteFinishingOrderItemView.as_view(), name='api_delete_finishing_order_item'),
     path('api/finishing/orders/<int:pk>/generate-installments/', finishing_views.ApiGenerateFinishingInstallmentsView.as_view(), name='api_generate_finishing_installments'),
+    path('api/finishing/orders/<int:pk>/post-accrual/', finishing_views.ApiFinishingPostAccrualView.as_view(), name='api_finishing_post_accrual'),
+    path('api/finishing/orders/<int:pk>/record-deposit/', finishing_views.ApiFinishingRecordDepositView.as_view(), name='api_finishing_record_deposit'),
+    path('api/finishing/orders/<int:pk>/reconcile-as-built/', finishing_views.ApiFinishingAsBuiltReconcileView.as_view(), name='api_finishing_reconcile_as_built'),
+    path('api/finishing/orders/<int:pk>/cancel-settlement/', finishing_views.ApiFinishingCancelSettlementView.as_view(), name='api_finishing_cancel_settlement'),
 
     # Site Execution & Architectural Matrix (Track 3: WBS & 32-Trade Site Inspection Matrix)
     path('site-reports/', engineering_views.SiteReportsLandingView.as_view(), name='site_reports_landing'),

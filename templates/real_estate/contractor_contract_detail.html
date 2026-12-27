@@ -289,128 +289,14 @@
   </div>
 </div>
 
-<!-- Modal 1: Disburse Advance Payment -->
+<!-- Modal 1: Disburse Advance Payment (DRY Include) -->
 {% if contract.status == 'ACTIVE' and not contract.advance_payment_disbursed %}
-<div class="modal fade" id="disburseAdvanceModal" tabindex="-1" aria-hidden="true">
-  <div class="modal-dialog modal-dialog-centered">
-    <div class="modal-content border-0 shadow-lg">
-      <div class="modal-header bg-light border-bottom px-4 py-3">
-        <h5 class="modal-title fw-bold text-dark mb-0">
-          <i class="fas fa-hand-holding-usd text-primary me-2"></i>{% trans "صرف الدفعة المقدمة لعقد المقاولة" %}
-        </h5>
-        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
-      </div>
-      <form action="{% url 'real_estate:contractor_contract_disburse_advance' contract.pk %}" method="post">
-        {% csrf_token %}
-        <div class="modal-body p-4">
-          <div class="mb-3">
-            <label class="form-label fw-bold">{% trans "مبلغ الدفعة المقدمة" %}</label>
-            {{ advance_form.amount }}
-          </div>
-          <div class="mb-3">
-            <label class="form-label fw-bold">{% trans "تاريخ الصرف" %}</label>
-            {{ advance_form.disbursement_date }}
-          </div>
-          <div class="mb-3">
-            <label class="form-label fw-bold">{% trans "طريقة الصرف" %}</label>
-            {{ advance_form.payment_method }}
-          </div>
-          <div class="mb-0">
-            <label class="form-label fw-bold">{% trans "ملاحظات السند" %}</label>
-            {{ advance_form.notes }}
-          </div>
-        </div>
-        <div class="modal-footer bg-light border-top px-4 py-3">
-          <button type="button" class="btn btn-secondary px-3" data-bs-dismiss="modal">{% trans "إلغاء" %}</button>
-          <button type="submit" class="btn btn-primary px-4 fw-bold">{% trans "تأكيد صرف القيد المالي" %}</button>
-        </div>
-      </form>
-    </div>
-  </div>
-</div>
+  {% include "real_estate/modals/contractor_advance_payment_modal.html" %}
 {% endif %}
 
-<!-- Modal 2: Create Variation Order -->
+<!-- Modal 2 & 3: Variation Order & Joint Termination (DRY Include) -->
 {% if contract.status == 'ACTIVE' %}
-<div class="modal fade" id="variationOrderModal" tabindex="-1" aria-hidden="true">
-  <div class="modal-dialog modal-lg modal-dialog-centered">
-    <div class="modal-content border-0 shadow-lg">
-      <div class="modal-header bg-light border-bottom px-4 py-3">
-        <h5 class="modal-title fw-bold text-dark mb-0">
-          <i class="fas fa-file-invoice text-info me-2"></i>{% trans "إصدار أمر تغيير هندسي (Variation Order)" %}
-        </h5>
-        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
-      </div>
-      <form action="{% url 'real_estate:contractor_contract_variation_create' contract.pk %}" method="post">
-        {% csrf_token %}
-        <div class="modal-body p-4">
-          <div class="row g-3">
-            <div class="col-12 col-md-6">
-              <label class="form-label fw-bold">{% trans "رقم أمر التغيير" %}</label>
-              {{ vo_form.order_number }}
-            </div>
-            <div class="col-12 col-md-6">
-              <label class="form-label fw-bold">{% trans "تمديد المدة الزمنية (أيام)" %}</label>
-              {{ vo_form.time_extension_days }}
-            </div>
-            <div class="col-12">
-              <label class="form-label fw-bold">{% trans "المبرر الفني والهندسي" %}</label>
-              {{ vo_form.reason }}
-            </div>
-            <div class="col-12">
-              <label class="form-label fw-bold">{% trans "ملاحظات إضافية" %}</label>
-              {{ vo_form.notes }}
-            </div>
-          </div>
-        </div>
-        <div class="modal-footer bg-light border-top px-4 py-3">
-          <button type="button" class="btn btn-secondary px-3" data-bs-dismiss="modal">{% trans "إلغاء" %}</button>
-          <button type="submit" class="btn btn-info text-dark px-4 fw-bold">{% trans "حفظ أمر التغيير" %}</button>
-        </div>
-      </form>
-    </div>
-  </div>
-</div>
-
-<!-- Modal 3: Joint Termination Survey -->
-<div class="modal fade" id="jointTerminationModal" tabindex="-1" aria-hidden="true">
-  <div class="modal-dialog modal-lg modal-dialog-centered">
-    <div class="modal-content border-0 shadow-lg">
-      <div class="modal-header bg-light border-bottom px-4 py-3">
-        <h5 class="modal-title fw-bold text-dark mb-0">
-          <i class="fas fa-ban text-danger me-2"></i>{% trans "محضر إنهاء العقد وحصر المواد بالمخزن" %}
-        </h5>
-        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
-      </div>
-      <form action="{% url 'real_estate:contractor_contract_terminate' contract.pk %}" method="post">
-        {% csrf_token %}
-        <div class="modal-body p-4">
-          <div class="row g-3">
-            <div class="col-12 col-md-6">
-              <label class="form-label fw-bold">{% trans "رقم المحضر" %}</label>
-              {{ termination_form.protocol_reference }}
-            </div>
-            <div class="col-12 col-md-6">
-              <label class="form-label fw-bold">{% trans "تاريخ المحضر" %}</label>
-              {{ termination_form.survey_date }}
-            </div>
-            <div class="col-12">
-              <label class="form-label fw-bold">{% trans "سبب إنهاء العقد" %}</label>
-              {{ termination_form.termination_reason }}
-            </div>
-            <div class="col-12">
-              <label class="form-label fw-bold">{% trans "حالة المخزن والموقع بعد الحصر" %}</label>
-              {{ termination_form.notes }}
-            </div>
-          </div>
-        </div>
-        <div class="modal-footer bg-light border-top px-4 py-3">
-          <button type="button" class="btn btn-secondary px-3" data-bs-dismiss="modal">{% trans "إلغاء" %}</button>
-          <button type="submit" class="btn btn-danger px-4 fw-bold">{% trans "تأكيد إنهاء العقد" %}</button>
-        </div>
-      </form>
-    </div>
-  </div>
-</div>
+  {% include "real_estate/modals/contractor_variation_order_modal.html" %}
+  {% include "real_estate/modals/contractor_joint_termination_modal.html" %}
 {% endif %}
 {% endblock %}

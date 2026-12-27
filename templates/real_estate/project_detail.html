@@ -320,6 +320,49 @@
     </div>
   </div>
 </div>
+
+<!-- Modal: التسوية الختامية لفروق تكلفة المشروع (Project Cost True-Up) -->
+<div class="modal fade" id="projectCostTrueUpModal" tabindex="-1" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-centered">
+    <div class="modal-content border-0 shadow-lg">
+      <div class="modal-header bg-light border-bottom px-4 py-3">
+        <h5 class="modal-title fw-bold text-dark mb-0">
+          <i class="fas fa-balance-scale text-warning me-2"></i>{% trans "التسوية الختامية لفروق تكلفة المشروع" %}
+        </h5>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+      </div>
+      <div class="modal-body p-4">
+        <div class="mb-3">
+          <label class="form-label fw-bold">{% trans "إجمالي التكاليف الفعلية المنفذة (Actual WIP)" %}</label>
+          <input type="number" step="0.01" min="0" id="trueUpActualWipInput" class="form-control" placeholder="0.00" required>
+        </div>
+        <div id="trueUpPreviewBox" class="d-none border rounded p-3 bg-light small">
+          <div class="d-flex justify-content-between mb-1">
+            <span class="text-muted">{% trans "الوحدات المسلمة:" %}</span>
+            <strong id="trueUpUnitsCount">0</strong>
+          </div>
+          <div class="d-flex justify-content-between mb-1">
+            <span class="text-muted">{% trans "تكلفة المبيعات المرحلية:" %}</span>
+            <strong id="trueUpInterimCogs">0.00</strong>
+          </div>
+          <div class="d-flex justify-content-between">
+            <span class="text-muted">{% trans "فرق التسوية (Variance):" %}</span>
+            <strong id="trueUpVariance">0.00</strong>
+          </div>
+        </div>
+      </div>
+      <div class="modal-footer bg-light border-top px-4 py-3">
+        <button type="button" class="btn btn-secondary px-3" data-bs-dismiss="modal">{% trans "إلغاء" %}</button>
+        <button type="button" class="btn btn-outline-primary px-3" id="btnPreviewTrueUp">
+          <i class="fas fa-eye me-1"></i>{% trans "معاينة الفرق" %}
+        </button>
+        <button type="button" class="btn btn-primary px-4 fw-bold" id="btnExecuteTrueUp">
+          <i class="fas fa-check me-1"></i>{% trans "اعتماد وترحيل التسوية" %}
+        </button>
+      </div>
+    </div>
+  </div>
+</div>
 {% endblock %}
 
 {% block extra_js %}
@@ -331,6 +374,48 @@ document.addEventListener('DOMContentLoaded', function() {
         const href = this.getAttribute('data-href');
         if (href) window.location.href = href;
       }
+    });
+  });
+
+  const csrfToken = '{{ csrf_token }}';
+  document.getElementById('btnPreviewTrueUp')?.addEventListener('click', function() {
+    const val = document.getElementById('trueUpActualWipInput').value;
+    fetch("{% url 'real_estate:api_project_cost_true_up_preview' project.pk %}?actual_wip_incurred=" + encodeURIComponent(val), {
+      headers: { 'X-Requested-With': 'XMLHttpRequest' }
+    })
+    .then(r => r.json())
+    .then(data => {
+      if (!data.success) {
+        if (window.showNotification) window.showNotification(data.error || 'خطأ في المعاينة', 'error');
+        return;
+      }
+      document.getElementById('trueUpUnitsCount').textContent = data.delivered_units_count;
+      document.getElementById('trueUpInterimCogs').textContent = data.total_interim_cogs_recognized;
+      document.getElementById('trueUpVariance').textContent = data.variance_amount;
+      document.getElementById('trueUpPreviewBox').classList.remove('d-none');
+    });
+  });
+
+  document.getElementById('btnExecuteTrueUp')?.addEventListener('click', function() {
+    const val = document.getElementById('trueUpActualWipInput').value;
+    fetch("{% url 'real_estate:project_cost_true_up_execute' project.pk %}", {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-CSRFToken': csrfToken,
+        'X-Requested-With': 'XMLHttpRequest'
+      },
+      body: JSON.stringify({ actual_wip_incurred: val })
+    })
+    .then(r => r.json())
+    .then(data => {
+      if (!data.success) {
+        if (window.showNotification) window.showNotification(data.error || 'فشل تنفيذ التسوية', 'error');
+        return;
+      }
+      const msg = data.journal_entry_number ? (data.message + ' (' + data.journal_entry_number + ')') : data.message;
+      if (window.showNotification) window.showNotification(msg, 'success');
+      setTimeout(function() { window.location.reload(); }, 3100);
     });
   });
 });

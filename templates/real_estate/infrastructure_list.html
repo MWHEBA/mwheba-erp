@@ -1,0 +1,204 @@
+{% extends "base.html" %}
+{% load static %}
+{% load i18n %}
+{% load humanize %}
+
+{% block title %}{% trans "البنية التحتية المشتركة وتوزيع التكاليف" %}{% endblock %}
+
+{% block content %}
+<div class="container-fluid">
+  {% include "shared/page_header.html" %}
+
+  <!-- KPI Cards -->
+  <div class="row g-3 mb-4">
+    <div class="col-12 col-sm-6 col-xl-3">
+      <div class="stats-card stats-card-info h-100">
+        <div class="stats-card-body d-flex align-items-center justify-content-between p-3">
+          <div>
+            <div class="stats-card-title text-muted small mb-1">{% trans "إجمالي الأصول المركزية" %}</div>
+            <div class="stats-card-value h4 mb-0 fw-bold text-dark">{{ total_assets|default:"0" }}</div>
+          </div>
+          <div class="stats-card-icon text-info fs-2"><i class="fas fa-network-wired"></i></div>
+        </div>
+      </div>
+    </div>
+    <div class="col-12 col-sm-6 col-xl-3">
+      <div class="stats-card stats-card-warning h-100">
+        <div class="stats-card-body d-flex align-items-center justify-content-between p-3">
+          <div>
+            <div class="stats-card-title text-muted small mb-1">{% trans "التكاليف المتراكمة (WIP)" %}</div>
+            <div class="stats-card-value h4 mb-0 fw-bold text-dark">{{ total_accumulated|floatformat:2|intcomma }}</div>
+          </div>
+          <div class="stats-card-icon text-warning fs-2"><i class="fas fa-layer-group"></i></div>
+        </div>
+      </div>
+    </div>
+    <div class="col-12 col-sm-6 col-xl-3">
+      <div class="stats-card stats-card-success h-100">
+        <div class="stats-card-body d-flex align-items-center justify-content-between p-3">
+          <div>
+            <div class="stats-card-title text-muted small mb-1">{% trans "التكاليف الموزعة" %}</div>
+            <div class="stats-card-value h4 mb-0 fw-bold text-success">{{ total_apportioned|floatformat:2|intcomma }}</div>
+          </div>
+          <div class="stats-card-icon text-success fs-2"><i class="fas fa-sitemap"></i></div>
+        </div>
+      </div>
+    </div>
+    <div class="col-12 col-sm-6 col-xl-3">
+      <div class="stats-card stats-card-danger h-100">
+        <div class="stats-card-body d-flex align-items-center justify-content-between p-3">
+          <div>
+            <div class="stats-card-title text-muted small mb-1">{% trans "الرصيد المتبقي للتوزيع" %}</div>
+            <div class="stats-card-value h4 mb-0 fw-bold text-dark">{{ total_remaining|floatformat:2|intcomma }}</div>
+          </div>
+          <div class="stats-card-icon text-danger fs-2"><i class="fas fa-balance-scale"></i></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Filter Section -->
+  <div class="section-container mb-4">
+    <div class="card border shadow-sm">
+      <div class="card-header bg-light border-bottom py-2 px-3 d-flex align-items-center justify-content-between"
+           role="button" data-bs-toggle="collapse" data-bs-target="#filterSection" aria-expanded="true">
+        <h6 class="mb-0 fw-bold text-dark">
+          <i class="fas fa-filter text-primary me-2"></i>{% trans "تصفية أصول البنية التحتية" %}
+        </h6>
+        <i class="fas fa-chevron-down text-muted"></i>
+      </div>
+      <div class="collapse show" id="filterSection">
+        <div class="card-body p-3">
+          <form method="get" class="row g-3">
+            <div class="col-12 col-md-6">
+              <label class="form-label small fw-bold">{% trans "بحث عام" %}</label>
+              <input type="text" name="q" value="{{ search_query }}" class="form-control form-control-sm"
+                     placeholder="{% trans 'كود المحطة، الاسم، أو المجمع...' %}">
+            </div>
+            <div class="col-12 col-md-4">
+              <label class="form-label small fw-bold">{% trans "نوع الأصل" %}</label>
+              <select name="infrastructure_type" class="form-select form-select-sm select2-filter">
+                <option value="">{% trans "جميع الأنواع" %}</option>
+                {% for val, label in type_choices %}
+                <option value="{{ val }}" {% if selected_type == val %}selected{% endif %}>{{ label }}</option>
+                {% endfor %}
+              </select>
+            </div>
+            <div class="col-12 col-md-2 d-flex align-items-end gap-2">
+              <button type="submit" class="btn btn-primary btn-sm w-100"><i class="fas fa-search me-1"></i>{% trans "بحث" %}</button>
+              <a href="{% url 'real_estate:infrastructure_list' %}" class="btn btn-outline-secondary btn-sm"><i class="fas fa-redo"></i></a>
+            </div>
+          </form>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Assets Table -->
+  <div class="section-container mb-4">
+    <h5 class="section-title mb-3"><i class="fas fa-network-wired me-2"></i>{% trans "أصول البنية التحتية المركزية" %}</h5>
+    <div class="card border shadow-sm">
+      <div class="card-body p-0">
+        <div class="table-responsive">
+          <table class="table table-hover align-middle mb-0">
+            <thead class="table-light">
+              <tr>
+                <th class="ps-3">{% trans "الكود" %}</th>
+                <th>{% trans "اسم المحطة" %}</th>
+                <th>{% trans "النوع" %}</th>
+                <th>{% trans "الحمل التصميمي" %}</th>
+                <th>{% trans "المتراكم (WIP)" %}</th>
+                <th>{% trans "الموزع" %}</th>
+                <th>{% trans "المتبقي" %}</th>
+              </tr>
+            </thead>
+            <tbody>
+              {% for asset in assets %}
+              <tr>
+                <td class="ps-3 fw-bold font-monospace text-primary">{{ asset.code }}</td>
+                <td>
+                  <div class="fw-semibold">{{ asset.name }}</div>
+                  <small class="text-muted">{{ asset.compound_name|default:"-" }}</small>
+                </td>
+                <td><span class="badge bg-light text-dark border">{{ asset.get_infrastructure_type_display }}</span></td>
+                <td>{{ asset.total_capacity_load|floatformat:2|intcomma }} {{ asset.capacity_unit }}</td>
+                <td>{{ asset.accumulated_wip_cost|floatformat:2|intcomma }}</td>
+                <td class="text-success">{{ asset.apportioned_wip_cost|floatformat:2|intcomma }}</td>
+                <td class="fw-bold">{{ asset.remaining_wip_cost|floatformat:2|intcomma }}</td>
+              </tr>
+              {% empty %}
+              <tr>
+                <td colspan="7" class="text-center py-4 text-muted">{% trans "لا توجد أصول بنية تحتية مسجلة حالياً." %}</td>
+              </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+    <div id="pagination-wrapper" class="mt-3">
+      {% include "partials/pagination.html" %}
+    </div>
+  </div>
+
+  <!-- Recent Apportionments Table -->
+  <div class="section-container">
+    <h5 class="section-title mb-3"><i class="fas fa-sitemap me-2"></i>{% trans "أحدث محاضر توزيع التكاليف" %}</h5>
+    <div class="card border shadow-sm">
+      <div class="card-body p-0">
+        <div class="table-responsive">
+          <table class="table table-hover align-middle mb-0">
+            <thead class="table-light">
+              <tr>
+                <th class="ps-3">{% trans "رقم المحضر" %}</th>
+                <th>{% trans "الأصل المركزي" %}</th>
+                <th>{% trans "معيار التوزيع" %}</th>
+                <th>{% trans "إجمالي الموزع" %}</th>
+                <th>{% trans "التاريخ" %}</th>
+                <th>{% trans "الحالة" %}</th>
+              </tr>
+            </thead>
+            <tbody>
+              {% for app in recent_apportionments %}
+              <tr class="clickable-row" data-href="{% url 'real_estate:infrastructure_apportionment_detail' app.pk %}" role="button">
+                <td class="ps-3 fw-bold font-monospace text-primary">{{ app.apportionment_number }}</td>
+                <td>{{ app.infrastructure_asset.name }}</td>
+                <td>{{ app.get_allocation_basis_display }}</td>
+                <td class="fw-bold">{{ app.total_apportioned_amount|floatformat:2|intcomma }}</td>
+                <td class="text-muted small">{{ app.apportionment_date|date:"Y-m-d" }}</td>
+                <td>
+                  {% if app.status == 'POSTED' %}
+                  <span class="badge bg-success-subtle text-success border border-success-subtle">{{ app.get_status_display }}</span>
+                  {% else %}
+                  <span class="badge bg-secondary-subtle text-secondary border border-secondary-subtle">{{ app.get_status_display }}</span>
+                  {% endif %}
+                </td>
+              </tr>
+              {% empty %}
+              <tr>
+                <td colspan="6" class="text-center py-4 text-muted">{% trans "لا توجد محاضر توزيع مسجلة حالياً." %}</td>
+              </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+document.addEventListener('DOMContentLoaded', function() {
+  document.querySelectorAll('.clickable-row').forEach(function(row) {
+    row.addEventListener('click', function(e) {
+      if (!e.target.closest('.col-actions, .btn, a, button')) {
+        const href = this.getAttribute('data-href');
+        if (href) window.location.href = href;
+      }
+    });
+  });
+});
+</script>
+{% endblock %}

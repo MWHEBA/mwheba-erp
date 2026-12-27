@@ -149,6 +149,13 @@ class ProjectDetailView(LoginRequiredMixin, SmartPermissionRequiredMixin, View):
 
         if request.user.has_perm('real_estate.change_realestateproject') or request.user.is_superuser:
             header_buttons.append({
+                'toggle': 'modal',
+                'target': '#projectCostTrueUpModal',
+                'text': _('تسوية تكلفة المشروع'),
+                'icon': 'fa-balance-scale',
+                'class': 'btn-outline-warning'
+            })
+            header_buttons.append({
                 'url': reverse('real_estate:project_update', kwargs={'pk': project.id}),
                 'text': _('تعديل المشروع'),
                 'icon': 'fa-edit',
@@ -296,3 +303,92 @@ class ProjectUpdateView(LoginRequiredMixin, SmartPermissionRequiredMixin, View):
         project.save()
         messages.success(request, _('تم تحديث بيانات المشروع بنجاح.'))
         return redirect('real_estate:project_detail', pk=project.pk)
+
+
+class ApiProjectCostTrueUpPreviewView(LoginRequiredMixin, SmartPermissionRequiredMixin, View):
+    """معاينة فروق التسوية الختامية لتكلفة المشروع قبل الترحيل"""
+    permission_required = 'real_estate.change_realestateproject'
+
+    def _extract_actual_wip(self, request):
+        import json
+        raw_val = request.GET.get('actual_wip_incurred') or request.POST.get('actual_wip_incurred')
+        if raw_val is None and request.body:
+            try:
+                payload = json.loads(request.body.decode('utf-8'))
+                raw_val = payload.get('actual_wip_incurred')
+            except Exception:
+                raw_val = None
+        if raw_val is None or str(raw_val).strip() == '':
+            raise ValueError(_('يرجى إدخال إجمالي التكاليف الفعلية المنفذة (WIP).'))
+        return Decimal(str(raw_val).strip())
+
+    def _handle(self, request, pk):
+        from decimal import InvalidOperation
+        from django.core.exceptions import ValidationError
+        from real_estate.services.true_up_service import ProjectCostTrueUpService
+
+        project = get_object_or_404(RealEstateProject, pk=pk, is_archived=False)
+        try:
+            actual_wip = self._extract_actual_wip(request)
+            analysis = ProjectCostTrueUpService.calculate_project_cost_variance(
+                project=project,
+                actual_wip_incurred=actual_wip,
+            )
+            return JsonResponse({
+                'success': True,
+                'project_code': analysis['project_code'],
+                'actual_wip_incurred': str(analysis['actual_wip_incurred']),
+                'total_interim_cogs_recognized': str(analysis['total_interim_cogs_recognized']),
+                'variance_amount': str(analysis['variance_amount']),
+                'delivered_units_count': analysis['delivered_units_count'],
+                'is_overrun': analysis['is_overrun'],
+                'is_saving': analysis['is_saving'],
+                'is_balanced': analysis['is_balanced'],
+            })
+        except (ValidationError, InvalidOperation, ValueError) as exc:
+            msg = exc.messages[0] if isinstance(exc, ValidationError) and exc.messages else str(exc)
+            return JsonResponse({'success': False, 'error': msg}, status=400)
+
+    def get(self, request, pk):
+        return self._handle(request, pk)
+
+    def post(self, request, pk):
+        return self._handle(request, pk)
+
+
+class ProjectCostTrueUpExecuteView(LoginRequiredMixin, SmartPermissionRequiredMixin, View):
+    """تنفيذ وترحيل قيد التسوية الختامية لفروق تكلفة المشروع"""
+    permission_required = 'real_estate.change_realestateproject'
+
+    def post(self, request, pk):
+        import json
+        from decimal import InvalidOperation
+        from django.core.exceptions import ValidationError
+        from real_estate.services.true_up_service import ProjectCostTrueUpService
+
+        project = get_object_or_404(RealEstateProject, pk=pk, is_archived=False)
+        raw_val = request.POST.get('actual_wip_incurred')
+        if raw_val is None and request.body:
+            try:
+                payload = json.loads(request.body.decode('utf-8'))
+                raw_val = payload.get('actual_wip_incurred')
+            except Exception:
+                raw_val = None
+        try:
+            if raw_val is None or str(raw_val).strip() == '':
+                raise ValueError(_('يرجى إدخال إجمالي التكاليف الفعلية المنفذة (WIP).'))
+            actual_wip = Decimal(str(raw_val).strip())
+            result = ProjectCostTrueUpService.execute_project_cost_true_up(
+                project=project,
+                actual_wip_incurred=actual_wip,
+                user=request.user,
+            )
+            return JsonResponse({
+                'success': True,
+                'variance_amount': str(result['variance_amount']),
+                'journal_entry_number': result['journal_entry_number'],
+                'message': _('تم تنفيذ التسوية الختامية لتكلفة المشروع بنجاح.'),
+            })
+        except (ValidationError, InvalidOperation, ValueError) as exc:
+            msg = exc.messages[0] if isinstance(exc, ValidationError) and exc.messages else str(exc)
+            return JsonResponse({'success': False, 'error': msg}, status=400)

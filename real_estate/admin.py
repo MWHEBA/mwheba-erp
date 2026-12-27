@@ -683,3 +683,55 @@ class MilestoneCollectionAlertAdmin(admin.ModelAdmin):
     readonly_fields = ('notified_at', 'updated_at')
 
 
+# ==============================================================================
+# Finishing & Specifications Models Admin Registration (Track 2)
+# ==============================================================================
+import inspect
+from django.db import models as django_models
+from real_estate.models import finishing as finishing_models
+
+
+if not admin.site.is_registered(finishing_models.UnitFinishingOrder):
+    @admin.register(finishing_models.UnitFinishingOrder)
+    class UnitFinishingOrderAdmin(admin.ModelAdmin):
+        list_display = ('order_number', 'unit', 'customer', 'current_stage', 'gross_finishing_amount', 'total_deposit_paid', 'created_at')
+        list_filter = ('current_stage', 'is_site_work_frozen')
+        search_fields = ('order_number', 'title', 'unit__unit_code', 'customer__name')
+        readonly_fields = ('created_at', 'updated_at')
+
+
+if not admin.site.is_registered(finishing_models.FinishingAdvanceDeposit):
+    @admin.register(finishing_models.FinishingAdvanceDeposit)
+    class FinishingAdvanceDepositAdmin(admin.ModelAdmin):
+        list_display = ('receipt_number', 'order', 'amount', 'receipt_date', 'journal_entry', 'created_at')
+        search_fields = ('receipt_number', 'order__order_number')
+        readonly_fields = ('created_at',)
+
+
+if not admin.site.is_registered(finishing_models.FinishingAsBuiltReconciliation):
+    @admin.register(finishing_models.FinishingAsBuiltReconciliation)
+    class FinishingAsBuiltReconciliationAdmin(admin.ModelAdmin):
+        list_display = ('reconciliation_number', 'order', 'estimated_boq_total', 'actual_as_built_total', 'variance_amount', 'balancing_action', 'is_finalized')
+        list_filter = ('balancing_action', 'is_finalized')
+        search_fields = ('reconciliation_number', 'order__order_number')
+
+
+if not admin.site.is_registered(finishing_models.FinishingCancellationSettlement):
+    @admin.register(finishing_models.FinishingCancellationSettlement)
+    class FinishingCancellationSettlementAdmin(admin.ModelAdmin):
+        list_display = ('settlement_number', 'order', 'total_sunk_costs', 'deposit_paid', 'net_refundable_to_client', 'shortfall_due_from_client', 'is_settled_and_closed')
+        list_filter = ('is_settled_and_closed',)
+        search_fields = ('settlement_number', 'order__order_number')
+
+
+# تسجيل باقي موديلات التشطيب والفحوصات الفنية الفعلية دون تعارض
+for _name, _obj in inspect.getmembers(finishing_models, inspect.isclass):
+    if (
+        issubclass(_obj, django_models.Model)
+        and _obj.__module__ == 'real_estate.models.finishing'
+        and not _obj._meta.abstract
+        and not admin.site.is_registered(_obj)
+    ):
+        admin.site.register(_obj)
+
+

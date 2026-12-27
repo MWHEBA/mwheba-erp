@@ -1,5 +1,5 @@
 from django.apps import AppConfig
-from django.core.checks import Error, Tags, register
+from django.core.checks import Error, Warning as CheckWarning, Tags, register
 import logging
 
 logger = logging.getLogger(__name__)
@@ -53,6 +53,26 @@ def check_governance_allowlist_integrity(app_configs, **kwargs):
             )
         )
     return errors
+
+
+@register(Tags.security, deploy=True)
+def check_celery_production_broker(app_configs, **kwargs):
+    """
+    تحذير نشر إذا كان الإنتاج يعمل بـ Celery Broker مفقود أو memory://
+    """
+    warnings = []
+    from django.conf import settings
+    if not settings.DEBUG:
+        broker = (getattr(settings, 'CELERY_BROKER_URL', '') or '').strip()
+        if not broker or broker.startswith('memory://'):
+            warnings.append(
+                CheckWarning(
+                    "CELERY_BROKER_URL is empty or uses 'memory://' in production (DEBUG=False).",
+                    hint="اضبط CELERY_BROKER_URL أو REDIS_URL (مثل redis://...) لضمان عمل مهام Celery المجدولة عبر workers.",
+                    id="governance.W001",
+                )
+            )
+    return warnings
 
 
 class GovernanceConfig(AppConfig):
