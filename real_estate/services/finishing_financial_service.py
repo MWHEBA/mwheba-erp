@@ -39,14 +39,14 @@ from real_estate.models.finishing import (
     FinishingMaterialRequisition,
 )
 from financial.models import (
-    ChartOfAccounts,
-    AccountType,
     AccountingPeriod,
     JournalEntry,
-    JournalEntryLine,
 )
+from financial.services.role_registry import AccountRoleNames
+from governance.services.accounting_gateway import AccountingGateway, JournalEntryLineData
+from governance.services.movement_service import MovementService
+from real_estate.services.accounting_service import RealEstateAccountingService
 from product.models import (
-    StockMovement,
     StockLedgerEntry,
     InventoryCostLayer,
     InventoryCostConsumption,
@@ -96,24 +96,6 @@ def get_or_create_open_period(entry_date: date, user=None) -> AccountingPeriod:
             defaults={'status': 'open', 'created_by': user}
         )
     return period
-
-
-def get_or_create_chart_account(code: str, name: str, type_code: str, user=None) -> ChartOfAccounts:
-    """الحصول على أو إنشاء حساب في شجرة الحسابات"""
-    account = ChartOfAccounts.objects.filter(code=code).first()
-    if not account:
-        account_type, _ = AccountType.objects.get_or_create(
-            code=type_code,
-            defaults={'name': type_code, 'name_en': type_code, 'is_active': True}
-        )
-        account = ChartOfAccounts.objects.create(
-            code=code,
-            name=name,
-            account_type=account_type,
-            is_active=True,
-            created_by=user
-        )
-    return account
 
 
 class FinishingEscrowAccountSyncService:
@@ -190,10 +172,10 @@ class FinishingFinancialService:
         user=None
     ) -> Tuple[JournalEntry, Decimal]:
         """
-        توليد قيد الاستحقاق المحاسبي المستقل لمعيار IFRS 15:
-        - مدين: عملاء تشطيبات وتعديلات وحدات (11220) بقيمة الإجمالي شامل الضريبة
-        - دائن: إيرادات أعمال تشطيب وتعديلات عملاء (41200) بصافي القيمة
-        - دائن: مصلحة الضرائب - ضريبة الجدول 5% كود T2 (21320)
+        توليد قيد الاستحقاق المحاسبي المستقل لمعيار IFRS 15 عبر AccountingGateway:
+        - مدين: عملاء تشطيبات وتعديلات وحدات (11245) بقيمة الإجمالي شامل الضريبة
+        - دائن: إيرادات أعمال تشطيب وتعديلات عملاء (41102) بصافي القيمة
+        - دائن: مصلحة الضرائب - ضريبة الجدول 5% كود T2 (21325)
         """
         breakdown = cls.calculate_approved_debt_breakdown(order)
         net_finishing_revenue = breakdown['net_revenue']
@@ -204,71 +186,64 @@ class FinishingFinancialService:
             return order.accrual_journal_entry, table_tax_amount
 
         entry_date = timezone.now().date()
-        period = get_or_create_open_period(entry_date, user)
+        acting_user = user or order.created_by
+        period = get_or_create_open_period(entry_date, acting_user)
 
-        # الحسابات الدفترية
-        receivable_account = get_or_create_chart_account(
-            code='11220',
-            name='عملاء تشطيبات وتعديلات وحدات',
-            type_code='ASSET',
-            user=user
+        # حل الحسابات عبر سجل الأدوار المحاسبية الموحد (بدون إنشاء تلقائي في الإنتاج)
+        receivable_account = RealEstateAccountingService.get_or_resolve_account(
+            AccountRoleNames.REAL_ESTATE_FINISHING_RECEIVABLE.value,
+            fallback_code='11245'
         )
-        revenue_account = get_or_create_chart_account(
-            code='41200',
-            name='إيرادات أعمال تشطيب وتعديلات عملاء',
-            type_code='REVENUE',
-            user=user
+        revenue_account = RealEstateAccountingService.get_or_resolve_account(
+            AccountRoleNames.REAL_ESTATE_FINISHING_REVENUE.value,
+            fallback_code='41102'
         )
-        table_tax_account = get_or_create_chart_account(
-            code='21320',
-            name='مصلحة الضرائب - ضريبة الجدول 5% كود T2',
-            type_code='LIABILITY',
-            user=user
+        table_tax_account = RealEstateAccountingService.get_or_resolve_account(
+            AccountRoleNames.REAL_ESTATE_FINISHING_TABLE_TAX_PAYABLE.value,
+            fallback_code='21325'
         )
 
-        entry_number = f"JE-FIN-{order.order_number}-{timezone.now().strftime('%Y%m%d%H%M%S')}"
-        journal_entry = JournalEntry.objects.create(
-            number=entry_number,
-            date=entry_date,
-            entry_type='STANDARD',
-            status='draft',
-            description=f"قيد استحقاق إيرادات وضريبة مقايسة تشطيب الوحدة {order.unit.unit_code} للعميل {order.customer.name}",
-            source_module='REAL_ESTATE',
+        lines = [
+            JournalEntryLineData(
+                account_code=receivable_account.code,
+                debit=total_customer_debit,
+                credit=Decimal('0.00'),
+                description=f"إثبات مديونية التشطيب وضريبة الجدول على العميل {order.customer.name}",
+            ),
+            JournalEntryLineData(
+                account_code=revenue_account.code,
+                debit=Decimal('0.00'),
+                credit=net_finishing_revenue,
+                description=f"إيرادات تشطيب وتعديل للوحدة {order.unit.unit_code}",
+            ),
+        ]
+        if table_tax_amount > Decimal('0.00'):
+            lines.append(
+                JournalEntryLineData(
+                    account_code=table_tax_account.code,
+                    debit=Decimal('0.00'),
+                    credit=table_tax_amount,
+                    description="ضريبة الجدول المقررة 5% كود T2 لصالح مصلحة الضرائب المصرية",
+                )
+            )
+
+        gateway = AccountingGateway()
+        idempotency_key = AccountingGateway.generate_idempotency_key(
+            'real_estate', 'UnitFinishingOrder', order.id, 'accrual'
+        )
+        journal_entry = gateway.create_journal_entry(
+            source_module='real_estate',
             source_model='UnitFinishingOrder',
             source_id=order.id,
+            lines=lines,
+            idempotency_key=idempotency_key,
+            user=acting_user,
+            entry_type='automatic',
+            description=f"قيد استحقاق إيرادات وضريبة مقايسة تشطيب الوحدة {order.unit.unit_code} للعميل {order.customer.name}",
+            reference=f"FIN-ACCRUAL-{order.order_number}",
+            date=entry_date,
             accounting_period=period,
-            created_by=user or order.created_by
         )
-
-        # 1. طرف المدين: العميل
-        JournalEntryLine.objects.create(
-            journal_entry=journal_entry,
-            account=receivable_account,
-            debit=total_customer_debit,
-            credit=Decimal('0.00'),
-            description=f"إثبات مديونية التشطيب وضريبة الجدول على العميل {order.customer.name}"
-        )
-
-        # 2. طرف الدائن: الإيراد
-        JournalEntryLine.objects.create(
-            journal_entry=journal_entry,
-            account=revenue_account,
-            debit=Decimal('0.00'),
-            credit=net_finishing_revenue,
-            description=f"إيرادات تشطيب وتعديل للوحدة {order.unit.unit_code}"
-        )
-
-        # 3. طرف الدائن: ضريبة الجدول 5%
-        JournalEntryLine.objects.create(
-            journal_entry=journal_entry,
-            account=table_tax_account,
-            debit=Decimal('0.00'),
-            credit=table_tax_amount,
-            description="ضريبة الجدول المقررة 5% كود T2 لصالح مصلحة الضرائب المصرية"
-        )
-
-        # ترحيل القيد عبر مسار الترحيل المحاسبي المعتمد
-        journal_entry.post(user=user or order.created_by)
 
         order.accrual_journal_entry = journal_entry
         order.save(update_fields=['accrual_journal_entry', 'updated_at'])
@@ -289,61 +264,26 @@ class FinishingFinancialService:
     ) -> FinishingAdvanceDeposit:
         """
         تسجيل تحصيل الدفعة المقدمة وتوجيهها لحساب الضمان المصرفي للمشروع:
+        - إنشاء سجل الدفعة أولاً للحصول على source_id حقيقي.
+        - إنشاء وترحيل القيد عبر AccountingGateway وربطه بسجل الدفعة داخل نفس المعاملة.
         - تحديث إجمالي الدفعة المسددة بالطلب.
-        - إنشاء سند الدفعة وحفظ القيد المحاسبي.
         """
         # التحقق من حساب الضمان
         FinishingEscrowAccountSyncService.validate_escrow_routing(order.unit.project, target_bank_account_number)
 
         payment_date = receipt_date or timezone.now().date()
-        period = get_or_create_open_period(payment_date, user)
+        acting_user = user or order.created_by
+        period = get_or_create_open_period(payment_date, acting_user)
 
-        # الحسابات
-        escrow_bank_account = get_or_create_chart_account(
-            code='11120',
-            name='حساب الضمان المصرفي للمشروع - البنك',
-            type_code='ASSET',
-            user=user
+        # حل الحسابات عبر سجل الأدوار المحاسبية الموحد (بدون إنشاء تلقائي في الإنتاج)
+        escrow_bank_account = RealEstateAccountingService.get_or_resolve_account(
+            AccountRoleNames.REAL_ESTATE_FINISHING_ESCROW_BANK.value,
+            fallback_code='11175'
         )
-        advance_liability_account = get_or_create_chart_account(
-            code='21410',
-            name='دفعات مقدمة من العملاء - تشطيبات',
-            type_code='LIABILITY',
-            user=user
+        advance_liability_account = RealEstateAccountingService.get_or_resolve_account(
+            AccountRoleNames.REAL_ESTATE_FINISHING_ADVANCE_LIABILITY.value,
+            fallback_code='21103'
         )
-
-        entry_number = f"JE-DEP-{order.order_number}-{timezone.now().strftime('%Y%m%d%H%M%S')}"
-        je = JournalEntry.objects.create(
-            number=entry_number,
-            date=payment_date,
-            entry_type='STANDARD',
-            status='draft',
-            description=f"تحصيل دفعة مقدمة تشطيب للوحدة {order.unit.unit_code} بحساب الضمان",
-            source_module='REAL_ESTATE',
-            source_model='FinishingAdvanceDeposit',
-            accounting_period=period,
-            created_by=user or order.created_by
-        )
-
-        # مدين: بنك الضمان
-        JournalEntryLine.objects.create(
-            journal_entry=je,
-            account=escrow_bank_account,
-            debit=payment_amount,
-            credit=Decimal('0.00'),
-            description=f"إيداع دفعة تشطيب الوحدة {order.unit.unit_code} بحساب الضمان"
-        )
-        # دائن: التزام دفعات مقدمة
-        JournalEntryLine.objects.create(
-            journal_entry=je,
-            account=advance_liability_account,
-            debit=Decimal('0.00'),
-            credit=payment_amount,
-            description=f"دفعة مقدمة تشطيب محصلة من العميل {order.customer.name}"
-        )
-
-        # ترحيل القيد عبر مسار الترحيل المحاسبي المعتمد
-        je.post(user=user or order.created_by)
 
         deposit_count = order.deposits.count() + 1
         deposit_record = FinishingAdvanceDeposit.objects.create(
@@ -352,10 +292,45 @@ class FinishingFinancialService:
             amount=payment_amount,
             receipt_date=payment_date,
             allocation_target='ADVANCE_35_PCT',
-            journal_entry=je,
             notes=notes,
-            created_by=user or order.created_by
+            created_by=acting_user,
         )
+
+        lines = [
+            JournalEntryLineData(
+                account_code=escrow_bank_account.code,
+                debit=payment_amount,
+                credit=Decimal('0.00'),
+                description=f"إيداع دفعة تشطيب الوحدة {order.unit.unit_code} بحساب الضمان",
+            ),
+            JournalEntryLineData(
+                account_code=advance_liability_account.code,
+                debit=Decimal('0.00'),
+                credit=payment_amount,
+                description=f"دفعة مقدمة تشطيب محصلة من العميل {order.customer.name}",
+            ),
+        ]
+
+        gateway = AccountingGateway()
+        idempotency_key = AccountingGateway.generate_idempotency_key(
+            'real_estate', 'FinishingAdvanceDeposit', deposit_record.id, 'deposit'
+        )
+        je = gateway.create_journal_entry(
+            source_module='real_estate',
+            source_model='FinishingAdvanceDeposit',
+            source_id=deposit_record.id,
+            lines=lines,
+            idempotency_key=idempotency_key,
+            user=acting_user,
+            entry_type='automatic',
+            description=f"تحصيل دفعة مقدمة تشطيب للوحدة {order.unit.unit_code} بحساب الضمان",
+            reference=deposit_record.receipt_number,
+            date=payment_date,
+            accounting_period=period,
+        )
+
+        deposit_record.journal_entry = je
+        deposit_record.save(update_fields=['journal_entry'])
 
         order.total_deposit_paid = (order.total_deposit_paid or Decimal('0.00')) + payment_amount
         order.save(update_fields=['total_deposit_paid', 'updated_at'])
@@ -684,18 +659,20 @@ class FinishingStoreRequisitionService:
 
         req_num = f"REQ-MAT-{order_item.order.order_number}-{order_item.id}-{uuid.uuid4().hex[:8]}"
 
-        # 2. تسجيل حركة مخزنية فعلية صادر بالكمية الدقيقة
-        stock_movement = StockMovement.objects.create(
-            product=product,
-            warehouse=warehouse,
-            movement_type="out",
-            quantity=quantity_to_issue,
+        # 2. تسجيل حركة مخزنية فعلية صادر عبر بوابة المخزون الموحدة MovementService
+        acting_user = user or order_item.order.created_by
+        movement_service = MovementService()
+        stock_movement = movement_service.process_movement(
+            product_id=product.id,
+            quantity_change=-quantity_to_issue,
+            movement_type='out',
+            source_reference=req_num,
+            idempotency_key=f"SM:real_estate:finishing:{req_num}",
+            user=acting_user,
             unit_cost=weighted_unit_cost,
-            reference_number=req_num,
-            document_type="other",
             document_number=order_item.order.order_number,
             notes=f"صرف خامات تشطيب للوحدة {order_item.order.unit.unit_code}",
-            created_by=user or order_item.order.created_by
+            warehouse_id=warehouse.id,
         )
 
         # 3. إنشاء سطور أستاذ المخزون وتتبع استهلاك الطبقات
@@ -872,20 +849,22 @@ class FinishingMaterialReturnService:
 
         req_num = f"RET-MAT-{order_item.order.order_number}-{order_item.id}-{uuid.uuid4().hex[:8]}"
         return_date = timezone.now().date()
-        period = get_or_create_open_period(return_date, user)
+        acting_user = user or order_item.order.created_by
+        get_or_create_open_period(return_date, acting_user)
 
-        # 2. حركة مخزنية مرتجع وارد بتكلفة التخصيص الأصلية
-        stock_movement = StockMovement.objects.create(
-            product=product,
-            warehouse=warehouse,
-            movement_type="return_in",
-            quantity=quantity_to_return,
+        # 2. حركة مخزنية مرتجع وارد بتكلفة التخصيص الأصلية عبر بوابة المخزون الموحدة MovementService
+        movement_service = MovementService()
+        stock_movement = movement_service.process_movement(
+            product_id=product.id,
+            quantity_change=quantity_to_return,
+            movement_type='return_in',
+            source_reference=req_num,
+            idempotency_key=f"SM:real_estate:finishing:{req_num}",
+            user=acting_user,
             unit_cost=weighted_unit_cost,
-            reference_number=req_num,
-            document_type="other",
             document_number=order_item.order.order_number,
             notes=f"ارتجاع خامات تشطيب للوحدة {order_item.order.unit.unit_code}",
-            created_by=user or order_item.order.created_by
+            warehouse_id=warehouse.id,
         )
 
         # 3. سطور أستاذ المخزون موجب للوارد لكل طبقة مربوطة برقم الاستهلاك

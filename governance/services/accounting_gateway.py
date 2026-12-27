@@ -109,87 +109,8 @@ class AccountingGateway:
     ensuring data integrity, proper validation, and audit trail creation.
     """
     
-    # Supported source models for journal entries (allowlist)
-    ALLOWED_SOURCES = {
-        'customer.CustomerAllocationAudit',
-        'supplier.SupplierAllocationAudit',
-        'sale.CustomerAllocationAudit',
-        'purchase.SupplierAllocationAudit',
-        "customer.CustomerPayment",
-        'product.StockMovement',
-        'product.InventoryMovement',
-        'product.BatchVoucher',
-        'product.LandedCostDocument',
-        'purchase.PurchasePayment',
-        'hr.Payroll',
-        'hr.PayrollPayment',
-        'hr.Advance',
-        'hr.InsurancePayment',
-        'hr.EndOfServiceBenefit',
-        'financial.PartnerTransaction',
-        'financial.FinancialTransaction',
-        'financial.BankReconciliation',
-        'financial.JournalEntry',
-        'financial.ManualJournalEntry',
-        'financial.ChartOfAccounts',
-        'sale.Sale',
-        'sale.SalePayment',
-        'sale.SaleReturn',
-        'sale.SalesInvoice',
-        'sale.SalesOrder',
-        'sale.DeliveryNote',
-        'purchase.Purchase',
-        'purchase.PurchaseReturn',
-        'purchase.GoodsReceivedNote',
-        'purchase.SupplierBill',
-        'purchase.PurchaseOrder',
-        'financial.RevenueRecognitionSchedule',
-        'hr.PayrollRun',
-        'product.LandedCostDocument',
-        'product.BatchVoucher',
-        'product.BundleSale',
-        'product.Product',
-        'financial.EmployeeCustodyAdvance',
-        'financial.PettyCashSettlement',
-        'financial.CustodyTransfer',
-        'financial.PettyCashCount',
-        'financial.CashTransfer',
-        'hr.EmployeeAssetCustody',
-        'hr.EmployeeAssetTransfer',
-        'cheques.Cheque',
-        'cheques.ChequeActionLog',
-        'cheques.ChequeBatchDeposit',
-        'sale.InstallmentItem',
-        'sale.InstallmentPlan',
-        'sale.InstallmentSettlement',
-        'real_estate.PropertyContract',
-        'real_estate.UnitBooking',
-        'real_estate.PropertyUnit',
-        'real_estate.RealEstateProject',
-        'real_estate.InstallmentPaymentTransaction',
-        'real_estate.BrokerCommission',
-        'real_estate.RealEstateBroker',
-        'real_estate.ContractorContract',
-        'real_estate.ContractorProgressCertificate',
-        'real_estate.ContractorBackcharge',
-        'real_estate.JointTerminationSurveyProtocol',
-        'real_estate.CertificatePaymentInstallmentSchedule',
-        'real_estate.AdvancePaymentGuaranteeBond',
-        'real_estate.ContractorJudicialGarnishment',
-        'real_estate.ContractorBankAssignment',
-        'real_estate.ContractorBackToBackSupplyOrder',
-        'real_estate.PropertyHandoverReceipt',
-        'real_estate.BuildingFacilitySubledger',
-        'real_estate.MaintenanceFundOperation',
-        'real_estate.WarrantyTicket',
-        'real_estate.UnitSwapRecord',
-        'real_estate.ContractAssignmentEndorsement',
-        'real_estate.SharedInfrastructureApportionment',
-        'real_estate.AsBuiltSurveyAdjustment',
-        'real_estate.ResaleContingentRefund',
-        'real_estate.BookingCancellationSettlement',
-        'real_estate.RefundDisbursementPayment',
-    }
+    # Supported source models for journal entries (derived from SourceLinkageService SSOT)
+    ALLOWED_SOURCES = SourceLinkageService.ALLOWED_SOURCES | SourceLinkageService.VIRTUAL_SOURCES
     
     # High-priority workflows that require strict validation
     HIGH_PRIORITY_WORKFLOWS = {
@@ -768,8 +689,8 @@ class AccountingGateway:
                 }
             )
         
-        # Skip DB record existence check for direct manual entries
-        if source_key in ['financial.ManualJournalEntry', 'financial.JournalEntry', 'finance.ManualAdjustment']:
+        # Skip DB record existence check for approved virtual sources and self-referenced JournalEntry
+        if source_key in SourceLinkageService.VIRTUAL_SOURCES or source_key == 'financial.JournalEntry':
             return
 
         # Validate linkage exists
@@ -2244,6 +2165,25 @@ def create_stock_movement_entry(
                 debit=Decimal('0'),
                 credit=movement_value,
                 description=f"نقص مخزون: {stock_movement.product.name} ({quantity_text}){doc_ref}"
+            )
+        ]
+    elif stock_movement.movement_type == 'return_in':
+        # Stock return inbound: Debit Inventory, Credit Cost of Goods Sold / Expense
+        quantity_text = f"{stock_movement.quantity} {stock_movement.product.unit or 'وحدة'}"
+        doc_ref = f" - {stock_movement.document_number}" if stock_movement.document_number else ""
+
+        lines = [
+            JournalEntryLineData(
+                account_code=inventory_account_code,
+                debit=movement_value,
+                credit=Decimal('0'),
+                description=f"ارتجاع مخزون: {stock_movement.product.name} ({quantity_text}){doc_ref}"
+            ),
+            JournalEntryLineData(
+                account_code=expense_account_code,
+                debit=Decimal('0'),
+                credit=movement_value,
+                description=f"عكس تكلفة خامات مرتجعة: {stock_movement.product.name} ({quantity_text}){doc_ref}"
             )
         ]
     elif stock_movement.movement_type == 'adjustment':

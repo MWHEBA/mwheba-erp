@@ -193,6 +193,7 @@ class Command(BaseCommand):
             ("21230", "مستحقات عهد الموظفين", "21", "LIABILITY", 3, True, False, False),
             ("21310", "ضريبة القيمة المضافة - مخرجات (مبيعات)", "21", "LIABILITY", 3, True, False, False),
             ("21320", "ضريبة كسب العمل", "21", "LIABILITY", 3, True, False, False),
+            ("21325", "ضريبة الجدول 5% كود T2 - تشطيبات", "21", "LIABILITY", 3, True, False, False),
             ("21330", "ضرائب مخصومة للغير (خصم وإضافة)", "21", "LIABILITY", 3, True, False, False),
             ("21350", "أرباح تقسيط مؤجلة", "21", "LIABILITY", 3, True, False, False),
             ("21410", "رواتب وأجور مستحقة", "21", "LIABILITY", 3, True, False, False),
@@ -208,6 +209,7 @@ class Command(BaseCommand):
             ("31410", "الأرباح المرحلة", "31", "EQUITY", 3, True, False, False),
             ("31510", "أرباح (خسائر) العام الحالي", "31", "EQUITY", 3, True, False, False),
             ("41100", "المبيعات", "41", "REVENUE", 3, True, False, False),
+            ("41102", "إيرادات أعمال تشطيب وتعديلات عملاء", "41", "REVENUE", 3, True, False, False),
             ("41200", "إيرادات الخدمات", "41", "REVENUE", 3, True, False, False),
             ("41910", "مردودات ومسموحات المبيعات", "41", "REVENUE", 3, True, False, False),
             ("41930", "الخصم المسموح به", "41", "REVENUE", 3, True, False, False),
@@ -245,12 +247,14 @@ class Command(BaseCommand):
             ("11160", "الحسابات الجارية بالبنوك - محلي", "111", "ASSET", 4, False, False, False),
             ("11160001", "الحساب البنكي الرئيسي (جاري محلي)", "11160", "ASSET", 5, True, False, True),
             ("11170", "الحسابات الجارية بالبنوك - أجنبي", "111", "ASSET", 4, False, False, False),
+            ("11175", "حساب الضمان المصرفي للتشطيبات", "111", "ASSET", 4, True, False, True),
             ("11180", "ودائع نقدية قصيرة الأجل وتحت الطلب", "111", "ASSET", 4, True, False, False),
             ("11150", "نقدية بالطريق وتحويلات وسيطة", "111", "ASSET", 4, True, False, False),
             ("11190", "نقدية في الطريق وشيكات برسم التحصيل", "111", "ASSET", 4, True, False, False),
             ("11210", "العملاء", "112", "ASSET", 4, False, False, False),
             ("11220", "أوراق القبض (كمبيالات وشيكات آجلة)", "112", "ASSET", 4, True, False, False),
             ("11230", "حسابات وسلف الموظفين والعهد", "112", "ASSET", 4, True, False, False),
+            ("11245", "عملاء تشطيبات وتعديلات وحدات", "112", "ASSET", 4, True, False, False),
             ("11290", "مخصص الخسائر الائتمانية المتوقعة للعملاء", "112", "ASSET", 4, True, False, False),
             ("11310", "مخزون البضائع التامة والمنتجات الجاهزة", "113", "ASSET", 4, True, False, False),
             ("11320", "مخزون الخامات والمواد الأولية", "113", "ASSET", 4, True, False, False),
@@ -271,6 +275,7 @@ class Command(BaseCommand):
             ("12260", "مجمع إهلاك أجهزة الحاسب", "122", "ASSET", 4, True, False, False),
             ("21110", "الموردون", "211", "LIABILITY", 4, False, False, False),
             ("21120", "أوراق الدفع (شيكات وكمبيالات صادرة)", "211", "LIABILITY", 4, True, False, False),
+            ("21103", "دفعات مقدمة من العملاء - تشطيبات", "211", "LIABILITY", 4, True, False, False),
             ("31210", "جاري الشريك 1", "312", "EQUITY", 4, True, False, False),
             ("31220", "جاري الشريك 2", "312", "EQUITY", 4, True, False, False),
             ("31290", "مسحوبات الشركاء", "312", "EQUITY", 4, True, False, False),
@@ -684,6 +689,13 @@ class Command(BaseCommand):
             ("installment_realized_interest", "42310", "إيرادات فوائد تقسيط محققة"),
             ("installment_late_fees", "42400", "غرامات ورسوم تأخير سداد الأقساط"),
             ("installment_early_settlement_discount", "41940", "خصم تعجيل سداد الأقساط"),
+
+            # القطاع العقاري - التشطيبات والتعديلات (IFRS 15)
+            ("real_estate_finishing_receivable", "11245", "عملاء تشطيبات وتعديلات وحدات"),
+            ("real_estate_finishing_revenue", "41102", "إيرادات أعمال تشطيب وتعديلات عملاء"),
+            ("real_estate_finishing_table_tax_payable", "21325", "مصلحة الضرائب - ضريبة الجدول 5% كود T2"),
+            ("real_estate_finishing_advance_liability", "21103", "دفعات مقدمة من العملاء - تشطيبات"),
+            ("real_estate_finishing_escrow_bank", "11175", "حساب الضمان المصرفي للتشطيبات"),
         ]
 
         seeded_count = 0

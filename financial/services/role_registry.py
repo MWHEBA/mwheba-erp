@@ -93,6 +93,11 @@ class AccountRoleNames(str, Enum):
     REAL_ESTATE_MAINTENANCE_LEVY_RECEIVABLE = "real_estate_maintenance_levy_receivable"
     REAL_ESTATE_TRANSFER_FEE_INCOME = "real_estate_transfer_fee_income"
     REAL_ESTATE_INFRASTRUCTURE_ASSET = "real_estate_infrastructure_asset"
+    REAL_ESTATE_FINISHING_RECEIVABLE = "real_estate_finishing_receivable"
+    REAL_ESTATE_FINISHING_REVENUE = "real_estate_finishing_revenue"
+    REAL_ESTATE_FINISHING_TABLE_TAX_PAYABLE = "real_estate_finishing_table_tax_payable"
+    REAL_ESTATE_FINISHING_ADVANCE_LIABILITY = "real_estate_finishing_advance_liability"
+    REAL_ESTATE_FINISHING_ESCROW_BANK = "real_estate_finishing_escrow_bank"
 
 
 # مصفوفة التحقق الدلالي للأدوار المالية (Semantic Type Guard)
@@ -200,6 +205,16 @@ ROLE_EXPECTED_CATEGORIES: Dict[str, str] = {
     "REAL_ESTATE_TRANSFER_FEE_INCOME": "revenue",
     AccountRoleNames.REAL_ESTATE_INFRASTRUCTURE_ASSET.value: "asset",
     "REAL_ESTATE_INFRASTRUCTURE_ASSET": "asset",
+    AccountRoleNames.REAL_ESTATE_FINISHING_RECEIVABLE.value: "asset",
+    "REAL_ESTATE_FINISHING_RECEIVABLE": "asset",
+    AccountRoleNames.REAL_ESTATE_FINISHING_REVENUE.value: "revenue",
+    "REAL_ESTATE_FINISHING_REVENUE": "revenue",
+    AccountRoleNames.REAL_ESTATE_FINISHING_TABLE_TAX_PAYABLE.value: "liability",
+    "REAL_ESTATE_FINISHING_TABLE_TAX_PAYABLE": "liability",
+    AccountRoleNames.REAL_ESTATE_FINISHING_ADVANCE_LIABILITY.value: "liability",
+    "REAL_ESTATE_FINISHING_ADVANCE_LIABILITY": "liability",
+    AccountRoleNames.REAL_ESTATE_FINISHING_ESCROW_BANK.value: "asset",
+    "REAL_ESTATE_FINISHING_ESCROW_BANK": "asset",
 }
 
 
@@ -417,6 +432,16 @@ LEGACY_ROLE_FALLBACKS: Dict[str, str] = {
     "REAL_ESTATE_TRANSFER_FEE_INCOME": "42202",
     AccountRoleNames.REAL_ESTATE_INFRASTRUCTURE_ASSET.value: "12390",
     "REAL_ESTATE_INFRASTRUCTURE_ASSET": "12390",
+    AccountRoleNames.REAL_ESTATE_FINISHING_RECEIVABLE.value: "11245",
+    "REAL_ESTATE_FINISHING_RECEIVABLE": "11245",
+    AccountRoleNames.REAL_ESTATE_FINISHING_REVENUE.value: "41102",
+    "REAL_ESTATE_FINISHING_REVENUE": "41102",
+    AccountRoleNames.REAL_ESTATE_FINISHING_TABLE_TAX_PAYABLE.value: "21325",
+    "REAL_ESTATE_FINISHING_TABLE_TAX_PAYABLE": "21325",
+    AccountRoleNames.REAL_ESTATE_FINISHING_ADVANCE_LIABILITY.value: "21103",
+    "REAL_ESTATE_FINISHING_ADVANCE_LIABILITY": "21103",
+    AccountRoleNames.REAL_ESTATE_FINISHING_ESCROW_BANK.value: "11175",
+    "REAL_ESTATE_FINISHING_ESCROW_BANK": "11175",
 }
 
 

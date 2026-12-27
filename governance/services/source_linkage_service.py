@@ -21,12 +21,10 @@ class SourceLinkageService:
     Ensures all journal entries have valid source references from allowlisted models.
     """
     
-    # Allowlist of valid source models for journal entries
-    ALLOWED_SOURCES = {
+    # Allowlist of valid concrete Django source models for journal entries (Single Source of Truth)
+    ALLOWED_SOURCES = frozenset({
         'customer.CustomerAllocationAudit',
         'supplier.SupplierAllocationAudit',
-        'sale.CustomerAllocationAudit',
-        'purchase.SupplierAllocationAudit',
         "customer.CustomerPayment",
         'purchase.PurchasePayment',
         'hr.PayrollPayment',
@@ -37,10 +35,8 @@ class SourceLinkageService:
         'product.StockMovement',
         'product.InventoryMovement',
         'financial.FinancialTransaction',  # Added for TransactionService
-        'financial.BankReconciliation',  # Added for BankReconciliationService
         'financial.PartnerTransaction',  # Added for partner transactions
         'financial.JournalEntry',
-        'financial.ManualJournalEntry',
         'financial.ChartOfAccounts',  # Added for Opening Balance Single Source of Truth migration
         'sale.Sale',  # Added for sale invoices
         'sale.SalePayment',  # Added for sale payments
@@ -59,16 +55,11 @@ class SourceLinkageService:
         'financial.PettyCashSettlement',
         'financial.CustodyTransfer',
         'financial.PettyCashCount',
-        'hr.PayrollRun',  # Payroll Run
         'hr.EmployeeAssetCustody',
         'hr.EmployeeAssetTransfer',
         'product.LandedCostDocument',  # Landed Cost
         'product.BatchVoucher',  # Added for batch vouchers
-        'product.BundleSale',  # Added for bundle sale transactions
         'product.Product',  # Added for product master transactions
-        'operations.WorkOrder',  # Operational Work Order
-        'operations.ProductionRun',  # Production Run
-        'operations.MaintenanceTask',  # Maintenance Task
         'cheques.Cheque',
         'cheques.ChequeActionLog',
         'cheques.ChequeBatchDeposit',
@@ -79,7 +70,6 @@ class SourceLinkageService:
         'real_estate.UnitBooking',
         'real_estate.PropertyUnit',
         'real_estate.RealEstateProject',
-        'real_estate.InstallmentPaymentTransaction',
         'real_estate.BrokerCommission',
         'real_estate.RealEstateBroker',
         'real_estate.ContractorContract',
@@ -87,10 +77,6 @@ class SourceLinkageService:
         'real_estate.ContractorBackcharge',
         'real_estate.JointTerminationSurveyProtocol',
         'real_estate.CertificatePaymentInstallmentSchedule',
-        'real_estate.AdvancePaymentGuaranteeBond',
-        'real_estate.ContractorJudicialGarnishment',
-        'real_estate.ContractorBankAssignment',
-        'real_estate.ContractorBackToBackSupplyOrder',
         'real_estate.PropertyHandoverReceipt',
         'real_estate.BuildingFacilitySubledger',
         'real_estate.MaintenanceFundOperation',
@@ -102,7 +88,16 @@ class SourceLinkageService:
         'real_estate.ResaleContingentRefund',
         'real_estate.BookingCancellationSettlement',
         'real_estate.RefundDisbursementPayment',
-    }
+        'real_estate.UnitFinishingOrder',
+        'real_estate.FinishingAdvanceDeposit',
+    })
+
+    # Virtual source keys that do not correspond to a concrete Django DB model
+    VIRTUAL_SOURCES = frozenset({
+        'financial.ManualJournalEntry',
+        'finance.ManualAdjustment',
+        'hr.PayrollRun',  # Kept temporarily for financial/bridges/payroll_bridge.py
+    })
     
     @classmethod
     def validate_linkage(cls, source_module: str, source_model: str, source_id: int) -> bool:
@@ -121,7 +116,13 @@ class SourceLinkageService:
         with monitor_operation("source_linkage_validation"):
             try:
                 source_key = f"{source_module}.{source_model}"
-                
+
+                # Handle approved virtual sources (no concrete DB table)
+                if source_key in cls.VIRTUAL_SOURCES:
+                    if source_key == 'financial.ManualJournalEntry':
+                        return True
+                    return bool(source_id and isinstance(source_id, int) and source_id > 0)
+
                 # Check allowlist first
                 if source_key not in cls.ALLOWED_SOURCES:
                     logger.warning(f"Invalid source model not in allowlist: {source_key}")

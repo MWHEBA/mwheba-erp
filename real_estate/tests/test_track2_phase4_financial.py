@@ -40,7 +40,7 @@ from real_estate.models import (
 )
 from customer.models import Customer
 from supplier.models import Supplier
-from product.models import Product, Category, Unit as ProductMeasurementUnit, Warehouse, InventoryCostLayer, StockLedgerEntry
+from product.models import Product, Category, Unit as ProductMeasurementUnit, Warehouse, Stock, InventoryCostLayer, StockLedgerEntry
 from financial.models.currency import Currency
 from financial.models import (
     ChartOfAccounts,
@@ -162,6 +162,45 @@ def financial_setup(db):
         created_by=user
     )
 
+    # تهيئة الحسابات الخمسة الفريدة للتشطيبات (بدون إنشاء تلقائي داخل كود الإنتاج)
+    from financial.models import AccountType, ChartOfAccounts
+    asset_type, _ = AccountType.objects.get_or_create(
+        code='ASSET',
+        defaults={'name': 'الأصول', 'name_en': 'Assets', 'category': 'asset', 'is_active': True}
+    )
+    rev_type, _ = AccountType.objects.get_or_create(
+        code='REVENUE',
+        defaults={'name': 'الإيرادات', 'name_en': 'Revenue', 'category': 'revenue', 'is_active': True}
+    )
+    liab_type, _ = AccountType.objects.get_or_create(
+        code='LIABILITY',
+        defaults={'name': 'الخصوم', 'name_en': 'Liabilities', 'category': 'liability', 'is_active': True}
+    )
+    exp_type, _ = AccountType.objects.get_or_create(
+        code='EXPENSE',
+        defaults={'name': 'المصروفات', 'name_en': 'Expenses', 'category': 'expense', 'is_active': True}
+    )
+    for code, name, acc_type in [
+        ('11245', 'عملاء تشطيبات وتعديلات وحدات', asset_type),
+        ('41102', 'إيرادات أعمال تشطيب وتعديلات عملاء', rev_type),
+        ('21325', 'مصلحة الضرائب - ضريبة الجدول 5% كود T2', liab_type),
+        ('21103', 'دفعات مقدمة من العملاء - تشطيبات', liab_type),
+        ('11175', 'حساب الضمان المصرفي للتشطيبات', asset_type),
+        ('10400', 'المخزون', asset_type),
+        ('50100', 'تكلفة البضاعة المباعة', exp_type),
+    ]:
+        ChartOfAccounts.objects.get_or_create(
+            code=code,
+            defaults={
+                'name': name,
+                'account_type': acc_type,
+                'is_leaf': True,
+                'is_control_account': False,
+                'is_active': True,
+                'created_by': user,
+            }
+        )
+
     return {
         'user': user,
         'customer': customer,
@@ -203,18 +242,30 @@ def test_accrual_journal_entry_posting_and_table_tax_5_pct(financial_setup):
     assert total_debit == Decimal('210000.00')
     assert total_credit == Decimal('210000.00')
 
-    # Line 1: Debit Client (11220) = 210,000
-    debit_line = lines.get(account__code='11220')
+    from financial.services.role_registry import AccountRoleNames, AccountRoleRegistry
+    receivable_code = AccountRoleRegistry.resolve_role_code(AccountRoleNames.REAL_ESTATE_FINISHING_RECEIVABLE)
+    revenue_code = AccountRoleRegistry.resolve_role_code(AccountRoleNames.REAL_ESTATE_FINISHING_REVENUE)
+    tax_code = AccountRoleRegistry.resolve_role_code(AccountRoleNames.REAL_ESTATE_FINISHING_TABLE_TAX_PAYABLE)
+
+    # Line 1: Debit Client (11245) = 210,000
+    debit_line = lines.get(account__code=receivable_code)
     assert debit_line.debit == Decimal('210000.00')
     assert debit_line.credit == Decimal('0.00')
 
-    # Line 2: Credit Finishing Revenue (41200) = 200,000
-    rev_line = lines.get(account__code='41200')
+    # Line 2: Credit Finishing Revenue (41102) = 200,000
+    rev_line = lines.get(account__code=revenue_code)
     assert rev_line.credit == Decimal('200000.00')
 
-    # Line 3: Credit Table Tax 5% (21320) = 10,000
-    tax_line = lines.get(account__code='21320')
+    # Line 3: Credit Table Tax 5% (21325) = 10,000
+    tax_line = lines.get(account__code=tax_code)
     assert tax_line.credit == Decimal('10000.00')
+
+    # Verify governance compliance (no orphan linkage, gateway idempotency)
+    assert entry.source_module == 'real_estate'
+    assert entry.source_model == 'UnitFinishingOrder'
+    assert entry.source_id == order.id
+    assert entry.idempotency_key
+    assert entry.is_orphaned() is False
 
     # Test idempotency (calling again returns same entry)
     entry2, tax2 = FinishingFinancialService.create_accrual_journal_entry(order, user)
@@ -248,6 +299,11 @@ def test_advance_deposit_and_escrow_routing(financial_setup):
     lines = je.lines.all()
     assert sum(l.debit for l in lines) == deposit_amount
     assert sum(l.credit for l in lines) == deposit_amount
+    assert je.source_module == 'real_estate'
+    assert je.source_model == 'FinishingAdvanceDeposit'
+    assert je.source_id == deposit.id
+    assert je.idempotency_key
+    assert je.is_orphaned() is False
 
 
 @pytest.mark.django_db
@@ -427,6 +483,10 @@ def test_store_material_requisition_quota_guard(financial_setup):
         stock_ledger_entry=receipt, original_qty=Decimal('100.00'), remaining_qty=Decimal('100.00'),
         unit_cost=Decimal('500.00'), status='OPEN'
     )
+    Stock.objects.update_or_create(
+        product=product, warehouse=warehouse,
+        defaults={'quantity': Decimal('100.00'), 'average_cost': Decimal('500.00')}
+    )
 
     # Approved gross quantity = 80 m²
     order_item = UnitFinishingOrderItem.objects.create(
@@ -454,6 +514,7 @@ def test_store_material_requisition_quota_guard(financial_setup):
     order_item.refresh_from_db()
     assert order_item.issued_quantity_from_store == Decimal('50.00')
     assert req1.quantity_issued == Decimal('50.00')
+    assert req1.stock_movement.created_by_service == 'MovementService'
 
     # Attempt to issue 40 m² -> blocked (50 + 40 = 90 > 80)
     with pytest.raises(ValidationError) as exc:
@@ -502,6 +563,10 @@ def test_store_material_return_and_quota_reversal(financial_setup):
         stock_ledger_entry=receipt, original_qty=Decimal('100.00'), remaining_qty=Decimal('20.00'),
         unit_cost=Decimal('500.00'), status='OPEN'
     )
+    Stock.objects.update_or_create(
+        product=product, warehouse=warehouse,
+        defaults={'quantity': Decimal('20.00'), 'average_cost': Decimal('500.00')}
+    )
 
     # Currently issued = 80 m²
     order_item = UnitFinishingOrderItem.objects.create(
@@ -532,6 +597,7 @@ def test_store_material_return_and_quota_reversal(financial_setup):
     assert order_item.issued_quantity_from_store == Decimal('65.00')
     assert ret.transaction_type == 'RETURN'
     assert ret.is_cost_reversed is True
+    assert ret.stock_movement.created_by_service == 'MovementService'
 
     # Attempt to return 70 m² (more than the currently issued 65 m²) -> blocked
     with pytest.raises(ValidationError) as exc:

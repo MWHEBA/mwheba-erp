@@ -1,7 +1,58 @@
 from django.apps import AppConfig
+from django.core.checks import Error, Tags, register
 import logging
 
 logger = logging.getLogger(__name__)
+
+
+@register(Tags.models)
+def check_governance_allowlist_integrity(app_configs, **kwargs):
+    """
+    فحص سلامة قائمة المصادر المسموحة في الحوكمة وتطابقها مع بوابة المحاسبة
+    (In-memory check without DB queries).
+    """
+    errors = []
+    try:
+        from governance.services.source_linkage_service import SourceLinkageService
+        from governance.services.accounting_gateway import AccountingGateway
+
+        model_errors = SourceLinkageService.validate_allowlist_models()
+        for err_msg in model_errors:
+            errors.append(
+                Error(
+                    err_msg,
+                    hint="أزل الموديلات غير الموجودة من SourceLinkageService.ALLOWED_SOURCES أو انقل المفاتيح الافتراضية إلى VIRTUAL_SOURCES.",
+                    id="governance.E001",
+                )
+            )
+
+        expected_gateway_sources = SourceLinkageService.ALLOWED_SOURCES | SourceLinkageService.VIRTUAL_SOURCES
+        if AccountingGateway.ALLOWED_SOURCES != expected_gateway_sources:
+            errors.append(
+                Error(
+                    "AccountingGateway.ALLOWED_SOURCES is out of sync with SourceLinkageService.",
+                    hint="يجب اشتقاق AccountingGateway.ALLOWED_SOURCES مباشرة من SourceLinkageService.ALLOWED_SOURCES | SourceLinkageService.VIRTUAL_SOURCES.",
+                    id="governance.E002",
+                )
+            )
+
+        overlap = SourceLinkageService.ALLOWED_SOURCES & SourceLinkageService.VIRTUAL_SOURCES
+        if overlap:
+            errors.append(
+                Error(
+                    f"Overlap detected between ALLOWED_SOURCES and VIRTUAL_SOURCES: {sorted(overlap)}",
+                    hint="كل مصدر يجب أن يكون إما موديل فعلي في ALLOWED_SOURCES أو مفتاح افتراضي في VIRTUAL_SOURCES فقط.",
+                    id="governance.E003",
+                )
+            )
+    except Exception as exc:
+        errors.append(
+            Error(
+                f"Failed to run governance allowlist integrity check: {exc}",
+                id="governance.E004",
+            )
+        )
+    return errors
 
 
 class GovernanceConfig(AppConfig):

@@ -60,6 +60,7 @@ class MovementType(Enum):
     """Enumeration of stock movement types"""
     IN = 'in'
     OUT = 'out'
+    RETURN_IN = 'return_in'
     ADJUSTMENT = 'adjustment'
     TRANSFER = 'transfer'
 
@@ -345,7 +346,7 @@ class MovementService:
             stock_movement.save()
             
             # Update Stock record (weighted average cost for inbound movements before overwriting quantity)
-            if movement_type == 'in' and unit_cost is not None and Decimal(str(unit_cost)) > Decimal('0'):
+            if movement_type in ('in', 'return_in') and unit_cost is not None and Decimal(str(unit_cost)) > Decimal('0'):
                 in_qty = abs(Decimal(str(quantity_change)))
                 in_cost = Decimal(str(unit_cost))
                 if current_stock > Decimal('0') and new_stock_level > Decimal('0'):
@@ -604,7 +605,7 @@ class MovementService:
             )
         
         # Validate unit cost for inbound movements
-        if movement_type == 'in' and (unit_cost is None or unit_cost <= 0):
+        if movement_type in ('in', 'return_in') and (unit_cost is None or unit_cost <= 0):
             raise GovValidationError(
                 message="Unit cost is required and must be positive for inbound movements",
                 context={
