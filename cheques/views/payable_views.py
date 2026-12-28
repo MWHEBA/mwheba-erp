@@ -166,7 +166,7 @@ class ChequePayableListView(LoginRequiredMixin, PermissionRequiredMixin, View):
         context = {
             'page_title': _('أوراق الدفع والشيكات الصادرة'),
             'page_subtitle': _('متابعة وإدارة الشيكات الصادرة للموردين والخصم البنكي وأرصدة الدفاتر'),
-            'page_icon': 'fa-money-bill-wave',
+            'page_icon': 'fas fa-money-bill-wave',
             'breadcrumb_items': breadcrumb_items,
             'header_buttons': header_buttons,
             'cheques': page_obj,
@@ -229,7 +229,7 @@ class ChequePayableCreateView(LoginRequiredMixin, PermissionRequiredMixin, View)
         context = {
             'page_title': _('إصدار شيك دفع جديد'),
             'page_subtitle': _('تحرير شيك صادر لمورد أو جهة خارجية وتحديد الحساب البنكي المسحوب عليه'),
-            'page_icon': 'fa-plus-circle',
+            'page_icon': 'fas fa-plus-circle',
             'breadcrumb_items': breadcrumb_items,
             'form': form,
         }
@@ -287,7 +287,7 @@ class ChequePayableDetailView(LoginRequiredMixin, PermissionRequiredMixin, View)
         context = {
             'page_title': f"{_('شيك دفع رقم')} {cheque.cheque_number}",
             'page_subtitle': f"{_('إذن صرف')} {cheque.voucher_number} - {_('المستفيد')}: {cheque.payee_name or (cheque.supplier.name if cheque.supplier else '')}",
-            'page_icon': 'fa-file-invoice-dollar',
+            'page_icon': 'fas fa-money-check-alt',
             'breadcrumb_items': breadcrumb_items,
             'header_buttons': header_buttons,
             'cheque': cheque,

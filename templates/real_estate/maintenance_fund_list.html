@@ -149,14 +149,14 @@
                 <td class="ps-3 fw-bold text-primary font-monospace">{{ op.operation_number }}</td>
                 <td>{{ op.subledger.project.name }}</td>
                 <td>
-                  {% if op.operation_type == 'ESCROW_COLLECTION' %}
+                  {% if op.operation_type == 'DEPOSIT_COLLECTION' or op.operation_type == 'ESCROW_COLLECTION' %}
                   <span class="badge bg-success">{% trans "تحصيل وديعة" %}</span>
-                  {% elif op.operation_type == 'YIELD_DISTRIBUTION' %}
+                  {% elif op.operation_type == 'BANK_YIELD' or op.operation_type == 'YIELD_DISTRIBUTION' %}
                   <span class="badge bg-primary">{% trans "عائد بنكي" %}</span>
                   {% elif op.operation_type == 'FACILITY_EXPENSE' %}
                   <span class="badge bg-danger">{% trans "مصروف صيانة" %}</span>
                   {% else %}
-                  <span class="badge bg-warning text-dark">{% trans "إصلاح طارئ" %}</span>
+                  <span class="badge bg-warning text-dark">{{ op.get_operation_type_display }}</span>
                   {% endif %}
                 </td>
                 <td class="small">

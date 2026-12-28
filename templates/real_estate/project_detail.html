@@ -420,4 +420,84 @@ document.addEventListener('DOMContentLoaded', function() {
   });
 });
 </script>
+
+<!-- Modal: إضافة بلوك/مبنى جديد -->
+<div class="modal fade" id="addBlockModal" tabindex="-1" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-centered">
+    <div class="modal-content border-0 shadow-lg">
+      <form method="post" action="{% url 'real_estate:project_block_create' pk=project.pk %}">
+        {% csrf_token %}
+        <div class="modal-header bg-light border-bottom px-4 py-3">
+          <h5 class="modal-title fw-bold text-dark mb-0">
+            <i class="fas fa-building text-primary me-2"></i>{% trans "إضافة مبنى / بلوك جديد" %}
+          </h5>
+          <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+        </div>
+        <div class="modal-body p-4">
+          <div class="mb-3">
+            <label for="block_code" class="form-label fw-semibold text-dark">{% trans "كود البلوك" %} <span class="text-danger">*</span></label>
+            <input type="text" name="code" id="block_code" class="form-control font-monospace" placeholder="BLK-B" required>
+          </div>
+          <div class="mb-3">
+            <label for="block_name" class="form-label fw-semibold text-dark">{% trans "اسم البلوك / المبنى" %} <span class="text-danger">*</span></label>
+            <input type="text" name="name" id="block_name" class="form-control" placeholder="{% trans 'برج B' %}" required>
+          </div>
+          <div class="mb-0">
+            <label for="block_total_floors" class="form-label fw-semibold text-dark">{% trans "عدد الطوابق" %}</label>
+            <input type="number" name="total_floors" id="block_total_floors" class="form-control" value="4" min="1" required>
+          </div>
+        </div>
+        <div class="modal-footer bg-light border-top px-4 py-3">
+          <button type="button" class="btn btn-secondary px-3" data-bs-dismiss="modal">{% trans "إلغاء" %}</button>
+          <button type="submit" class="btn btn-primary px-4 fw-bold">
+            <i class="fas fa-save me-1"></i>{% trans "حفظ البلوك" %}
+          </button>
+        </div>
+      </form>
+    </div>
+  </div>
+</div>
+
+<!-- Modal: إضافة دور/طابق جديد -->
+<div class="modal fade" id="addFloorModal" tabindex="-1" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-centered">
+    <div class="modal-content border-0 shadow-lg">
+      <form method="post" action="{% url 'real_estate:project_floor_create' pk=project.pk %}">
+        {% csrf_token %}
+        <div class="modal-header bg-light border-bottom px-4 py-3">
+          <h5 class="modal-title fw-bold text-dark mb-0">
+            <i class="fas fa-layer-group text-primary me-2"></i>{% trans "إضافة دور / طابق جديد" %}
+          </h5>
+          <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+        </div>
+        <div class="modal-body p-4">
+          <div class="mb-3">
+            <label for="floor_block" class="form-label fw-semibold text-dark">{% trans "البلوك / المبنى" %} <span class="text-danger">*</span></label>
+            <select name="block" id="floor_block" class="form-select" required>
+              {% for b in blocks %}
+              <option value="{{ b.id }}">{{ b.name }} ({{ b.code }})</option>
+              {% endfor %}
+            </select>
+          </div>
+          <div class="row g-3">
+            <div class="col-12 col-md-4">
+              <label for="floor_number" class="form-label fw-semibold text-dark">{% trans "رقم الدور" %} <span class="text-danger">*</span></label>
+              <input type="number" name="floor_number" id="floor_number" class="form-control" value="1" required>
+            </div>
+            <div class="col-12 col-md-8">
+              <label for="floor_name" class="form-label fw-semibold text-dark">{% trans "اسم الدور" %}</label>
+              <input type="text" name="name" id="floor_name" class="form-control" placeholder="{% trans 'الدور الأول' %}">
+            </div>
+          </div>
+        </div>
+        <div class="modal-footer bg-light border-top px-4 py-3">
+          <button type="button" class="btn btn-secondary px-3" data-bs-dismiss="modal">{% trans "إلغاء" %}</button>
+          <button type="submit" class="btn btn-primary px-4 fw-bold">
+            <i class="fas fa-save me-1"></i>{% trans "حفظ الدور" %}
+          </button>
+        </div>
+      </form>
+    </div>
+  </div>
+</div>
 {% endblock %}

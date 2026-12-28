@@ -63,9 +63,6 @@ class ContractorContractService:
         if not account:
             account = ChartOfAccounts.objects.filter(code=fallback_code).first()
         if not account or not account.is_active:
-            # البحث عن حساب فرعي إذا كان الحساب الرئيسي مجمع
-            if account and not account.can_post_entries() and account.children.filter(is_active=True, is_leaf=True).exists():
-                return account.children.filter(is_active=True, is_leaf=True).first()
             raise ValidationError(
                 _("الحساب المحاسبي للدور '%(role)s' (كود %(code)s) غير مهيأ أو غير نشط في دليل الحسابات.") % {
                     'role': role_name,
@@ -210,7 +207,7 @@ class ContractorContractService:
     ) -> JournalEntry:
         """
         صرف الدفعة المقدمة للمقاول من حساب الضمان البنكي (Escrow) مع إصدار القيد المحاسبي
-        Dr: Contractor Advance Payments (11350)
+        Dr: Contractor Advance Payments (11460)
         Cr: Project Escrow / Bank Account (11121 / bank_account_code)
         """
         contract = ContractorContract.objects.select_for_update().get(id=contract.id)
@@ -241,13 +238,13 @@ class ContractorContractService:
         # 3. الحسابات المحاسبية والقيد
         advance_account = cls.get_or_resolve_account(
             AccountRoleNames.REAL_ESTATE_CONTRACTOR_ADVANCE.value,
-            fallback_code="11350"
+            fallback_code="11460"
         )
         bank_account = ChartOfAccounts.objects.filter(code=bank_account_code).first()
         if not bank_account or not bank_account.is_active:
             bank_account = cls.get_or_resolve_account(
                 AccountRoleNames.REAL_ESTATE_RESTRICTED_CASH.value,
-                fallback_code="11121"
+                fallback_code="11172"
             )
 
         currency_str = getattr(contract.currency, 'code', 'EGP')
@@ -486,8 +483,13 @@ class ContractorContractService:
             payable_account = getattr(contract.contractor, 'financial_account', None)
             if not payable_account or not payable_account.can_post_entries():
                 payable_account = cls.get_or_resolve_account(AccountRoleNames.SUPPLIER_PAYABLE_CONTROL.value, fallback_code="21110")
-                if not payable_account.can_post_entries() and payable_account.children.filter(is_active=True, is_leaf=True).exists():
-                    payable_account = payable_account.children.filter(is_active=True, is_leaf=True).first()
+                if not payable_account.can_post_entries():
+                    raise ValidationError(
+                        _("المقاول '%(name)s' غير مربوط بحساب مالي فرعي نشط في دليل الحسابات، ولا يمكن الترحيل على حساب المراقبة الرئيسي (%(code)s).") % {
+                            'name': contract.contractor.name,
+                            'code': payable_account.code,
+                        }
+                    )
 
             mos_financed_recovery = (uninstalled_val * Decimal("0.75")).quantize(Decimal("0.01"))
             mos_contractor_remainder = (uninstalled_val - mos_financed_recovery).quantize(Decimal("0.01"))
@@ -540,8 +542,8 @@ class ContractorContractService:
 
         # 3. تسييل خطاب الضمان البنكي إن كان مطلوباً
         if liquidate_lg and contract.guarantee_type == ContractorContract.GuaranteeType.BANK_LETTER_OF_GUARANTEE and contract.bank_lg_amount > Decimal("0.00"):
-            escrow_account = cls.get_or_resolve_account(AccountRoleNames.REAL_ESTATE_RESTRICTED_CASH.value, fallback_code="11121")
-            retention_account = cls.get_or_resolve_account(AccountRoleNames.REAL_ESTATE_CONTRACTOR_RETENTIONS_PAYABLE.value, fallback_code="21310")
+            escrow_account = cls.get_or_resolve_account(AccountRoleNames.REAL_ESTATE_RESTRICTED_CASH.value, fallback_code="11172")
+            retention_account = cls.get_or_resolve_account(AccountRoleNames.REAL_ESTATE_CONTRACTOR_RETENTIONS_PAYABLE.value, fallback_code="21250")
 
             lg_lines = [
                 JournalEntryLineData(
@@ -642,7 +644,7 @@ class ContractorContractService:
         wip_account = cls.get_or_resolve_account(AccountRoleNames.REAL_ESTATE_WIP_CONSTRUCTION.value, fallback_code="12101")
         wht_account = cls.get_or_resolve_account(AccountRoleNames.WITHHOLDING_TAX_PAYABLE.value, fallback_code="21330")
         soc_account = cls.get_or_resolve_account("social_insurance_payable", fallback_code="21340")
-        cash_account = cls.get_or_resolve_account(AccountRoleNames.DEFAULT_CASH_DRAWER.value, fallback_code="11111")
+        cash_account = cls.get_or_resolve_account(AccountRoleNames.DEFAULT_CASH_DRAWER.value, fallback_code="11110")
 
         currency_str = getattr(contract.currency, 'code', 'EGP')
         proj_code = contract.project.code if contract.project else None

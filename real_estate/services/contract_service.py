@@ -284,9 +284,10 @@ class PropertyContractService:
                 paid_sum = plan.items.aggregate(s=models.Sum('paid_amount'))['s'] or Decimal('0.00')
                 total_paid += Decimal(str(paid_sum))
 
-                # إلغاء خطة الأقساط
+                # إلغاء خطة الأقساط وإسقاط الأقساط غير المسددة
                 plan.status = PlanStatus.CANCELLED
                 plan.save(update_fields=['status', 'updated_at'])
+                plan.items.exclude(cash_status__in=['COLLECTED', 'WAIVED']).update(cash_status='WAIVED')
 
             # 3. احتساب الغرامة وصافي المبلغ
             try:

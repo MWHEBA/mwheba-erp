@@ -268,7 +268,7 @@ class UnitBookingService:
                             from financial.services.role_registry import AccountRoleNames
                             deposit_acc = RealEstateAccountingService.get_or_resolve_account(
                                 AccountRoleNames.DEFAULT_CASH_DRAWER.value,
-                                fallback_code="11101"
+                                fallback_code="11110"
                             )
 
                     from real_estate.services.accounting_service import RealEstateAccountingService

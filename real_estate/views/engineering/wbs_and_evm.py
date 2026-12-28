@@ -44,13 +44,13 @@ class ProjectWbsTreeView(LoginRequiredMixin, SmartPermissionRequiredMixin, View)
 
         header_buttons = [
             {
-                'label': _('مصفوفة التنفيذ الميداني'),
+                'text': _('مصفوفة التنفيذ الميداني'),
                 'url': reverse('real_estate:site_project_report', kwargs={'project_id': project.id}),
                 'icon': 'fas fa-th',
                 'class': 'btn-outline-primary',
             },
             {
-                'label': _('تفاصيل المشروع'),
+                'text': _('تفاصيل المشروع'),
                 'url': reverse('real_estate:project_detail', kwargs={'pk': project.id}),
                 'icon': 'fas fa-arrow-right',
                 'class': 'btn-outline-secondary',
@@ -64,6 +64,8 @@ class ProjectWbsTreeView(LoginRequiredMixin, SmartPermissionRequiredMixin, View)
         s_curve_data = EarnedValueManagementService.generate_s_curve_data(project)
 
         context = {
+            'title': f"{_('شجرة المقايسة والأعمال (WBS)')} — {project.name}",
+            'icon': 'fas fa-project-diagram',
             'project': project,
             'tree_hierarchy': tree_hierarchy,
             'validation_report': validation_report,
@@ -194,13 +196,13 @@ class ProjectEvmDashboardView(LoginRequiredMixin, SmartPermissionRequiredMixin, 
 
         header_buttons = [
             {
-                'label': _('شجرة المقايسة WBS'),
+                'text': _('شجرة المقايسة WBS'),
                 'url': reverse('real_estate:project_wbs_tree', kwargs={'project_id': project.id}),
                 'icon': 'fas fa-sitemap',
                 'class': 'btn-outline-primary',
             },
             {
-                'label': _('مصفوفة الموقع'),
+                'text': _('مصفوفة الموقع'),
                 'url': reverse('real_estate:site_project_report', kwargs={'project_id': project.id}),
                 'icon': 'fas fa-th',
                 'class': 'btn-outline-secondary',
@@ -208,6 +210,8 @@ class ProjectEvmDashboardView(LoginRequiredMixin, SmartPermissionRequiredMixin, 
         ]
 
         context = {
+            'title': f"{_('إدارة القيمة المكتسبة (EVM)')} — {project.name}",
+            'icon': 'fas fa-chart-area',
             'project': project,
             'project_evm': project_evm,
             'activities_evm': activities_evm,

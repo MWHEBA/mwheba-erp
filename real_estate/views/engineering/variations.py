@@ -77,7 +77,7 @@ class VariationOrderListView(LoginRequiredMixin, SmartPermissionRequiredMixin, V
         if request.user.has_perm('real_estate.add_clientvariationorder') or request.user.is_superuser:
             header_buttons.append({
                 'url': reverse('real_estate:variation_create'),
-                'label': _('أمر تعديل جديد'),
+                'text': _('أمر تعديل جديد'),
                 'icon': 'fa-plus',
                 'class': 'btn-primary'
             })
@@ -85,6 +85,8 @@ class VariationOrderListView(LoginRequiredMixin, SmartPermissionRequiredMixin, V
         projects = RealEstateProject.objects.filter(is_archived=False).order_by('name')
 
         context = {
+            'title': _('أوامر تعديلات العملاء المعمارية'),
+            'icon': 'fas fa-sliders-h',
             'page_obj': page_obj,
             'orders': page_obj.object_list,
             'projects': projects,
@@ -127,6 +129,8 @@ class VariationOrderCreateView(LoginRequiredMixin, SmartPermissionRequiredMixin,
         ]
 
         context = {
+            'title': _('إنشاء أمر تعديل معماري جديد'),
+            'icon': 'fas fa-sliders-h',
             'contracts': contracts,
             'variation_types': ClientVariationOrder.VariationType.choices,
             'project_stages': ClientVariationOrder.ProjectStage.choices,
@@ -223,6 +227,8 @@ class VariationOrderUpdateView(LoginRequiredMixin, SmartPermissionRequiredMixin,
         ]
 
         context = {
+            'title': f"{_('تعديل أمر التعديل')} {order.order_number}",
+            'icon': 'fas fa-sliders-h',
             'order': order,
             'contracts': contracts,
             'variation_types': ClientVariationOrder.VariationType.choices,
@@ -316,6 +322,8 @@ class VariationOrderDetailView(LoginRequiredMixin, SmartPermissionRequiredMixin,
         )
 
         context = {
+            'title': f"{_('أمر تعديل معماري')} {order.order_number}",
+            'icon': 'fas fa-sliders-h',
             'order': order,
             'breadcrumb_items': breadcrumb_items,
             'is_milestone_restricted': is_milestone_restricted,

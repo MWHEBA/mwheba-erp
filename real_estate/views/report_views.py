@@ -60,6 +60,8 @@ class DualSubledgerReportView(LoginRequiredMixin, SmartPermissionRequiredMixin, 
         ]
 
         context = {
+            'title': _('كشف الحساب المزدوج (تعاقدي / مالي)'),
+            'icon': 'fas fa-balance-scale',
             **report_data,
             'page_obj': page_obj,
             'contract_rows': page_obj.object_list,
@@ -121,6 +123,8 @@ class CashFlowLiquidityReportView(LoginRequiredMixin, SmartPermissionRequiredMix
         ]
 
         context = {
+            'title': _('رادار التدفقات النقدية والسيولة'),
+            'icon': 'fas fa-water',
             **report_data,
             'page_obj': page_obj,
             'installments_page': page_obj.object_list,
@@ -159,6 +163,8 @@ class ProjectWIPRevenueReportView(LoginRequiredMixin, SmartPermissionRequiredMix
         ]
 
         context = {
+            'title': _('تكاليف المشروعات وإيرادات IFRS 15'),
+            'icon': 'fas fa-chart-pie',
             **report_data,
             'projects': projects,
             'status_choices': RealEstateProject.ProjectStatus.choices,
@@ -198,6 +204,8 @@ class BrokerCommissionReportView(LoginRequiredMixin, SmartPermissionRequiredMixi
         ]
 
         context = {
+            'title': _('تقرير أداء الوسطاء والعمولات'),
+            'icon': 'fas fa-user-tie',
             **report_data,
             'brokers': brokers,
             'projects': projects,
@@ -263,14 +271,14 @@ class TowerSalesBriefReportView(LoginRequiredMixin, SmartPermissionRequiredMixin
         header_buttons = [
             {
                 'url': print_url,
-                'label': _('طباعة الموقف التنفيذي'),
+                'text': _('طباعة الموقف التنفيذي'),
                 'icon': 'fa-print',
                 'class': 'btn-outline-primary',
                 'target': '_blank'
             },
             {
                 'url': export_url,
-                'label': _('تصدير إكسيل'),
+                'text': _('تصدير إكسيل'),
                 'icon': 'fa-file-excel',
                 'class': 'btn-success',
             }
@@ -283,6 +291,8 @@ class TowerSalesBriefReportView(LoginRequiredMixin, SmartPermissionRequiredMixin
         ]
 
         context = {
+            'title': _('الموقف التنفيذي ومبيعات الأبراج'),
+            'icon': 'fas fa-building',
             **report_data,
             'page_obj': page_obj,
             'units_page': page_obj.object_list,

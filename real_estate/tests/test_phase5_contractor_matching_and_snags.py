@@ -54,12 +54,12 @@ def p5_setup(db):
     accounts = {
         "12101": ("مشروعات تحت التنفيذ - أعمال مقاولات", asset_type),
         "11410": ("ضريبة القيمة المضافة - مدخلات", asset_type),
-        "21310": ("تأمينات محتجزة للغير - حسن تنفيذ", liability_type),
+        "21250": ("تأمينات محتجزة للغير - حسن تنفيذ", liability_type),
         "21315": ("أمانات كسر مكعبات خرسانة معلقة", liability_type),
         "21318": ("أمانات أعمال غير معتمدة استشارياً RFI", liability_type),
         "21345": ("أمانات نقابة المهندسين", liability_type),
         "21360": ("مخصص وأقساط وثيقة CAR", liability_type),
-        "11350": ("دفعات مقدمة لمقاولي الباطن", asset_type),
+        "11460": ("دفعات مقدمة لمقاولي الباطن", asset_type),
         "21330": ("ضريبة الخصم والإضافة", liability_type),
         "21340": ("أمانات تأمينات اجتماعية مقاولات", liability_type),
         "42301": ("استرداد استهلاك مياه وإنارة الموقع", revenue_type),
@@ -513,8 +513,8 @@ def test_snag_conversion_to_backcharge_and_direct_retention_liquidation(p5_setup
     assert entry is not None
 
     # التحقق من قيد اليومية:
-    # مدين: تأمينات مقاولي الباطن (21310) = 15,000
-    ret_line = entry.lines.filter(account__code="21310").first()
+    # مدين: تأمينات مقاولي الباطن (21250) = 15,000
+    ret_line = entry.lines.filter(account__code="21250").first()
     assert ret_line is not None
     assert ret_line.debit == Decimal("15000.00")
     assert ret_line.credit == Decimal("0.00")

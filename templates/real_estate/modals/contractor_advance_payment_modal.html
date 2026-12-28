@@ -22,18 +22,15 @@
           </div>
           <div class="mb-3">
             <label class="form-label fw-bold">{% trans "تاريخ الصرف" %}</label>
-            {% if advance_form %}{{ advance_form.disbursement_date }}{% else %}<input type="date" name="disbursement_date" class="form-control" value="{% now 'Y-m-d' %}" required>{% endif %}
+            {% if advance_form %}{{ advance_form.payment_date }}{% else %}<input type="date" name="payment_date" class="form-control" value="{% now 'Y-m-d' %}" required>{% endif %}
           </div>
           <div class="mb-3">
-            <label class="form-label fw-bold">{% trans "طريقة الصرف" %}</label>
-            {% if advance_form %}{{ advance_form.payment_method }}{% else %}<select name="payment_method" class="form-select">
-              <option value="BANK_TRANSFER">{% trans "تحويل بنكي مباشر (حساب معتمد)" %}</option>
-              <option value="CHEQUE">{% trans "شيك بنكي مسحوب على الإسكرو" %}</option>
-            </select>{% endif %}
+            <label class="form-label fw-bold">{% trans "كود حساب الضمان / البنك (Escrow)" %}</label>
+            {% if advance_form %}{{ advance_form.escrow_account_code }}{% else %}<input type="text" name="escrow_account_code" class="form-control" value="11172" required>{% endif %}
           </div>
           <div class="mb-0">
-            <label class="form-label fw-bold">{% trans "ملاحظات السند" %}</label>
-            {% if advance_form %}{{ advance_form.notes }}{% else %}<textarea name="notes" rows="2" class="form-control"></textarea>{% endif %}
+            <label class="form-label fw-bold">{% trans "المرجع / رقم الحوالة أو الشيك" %}</label>
+            {% if advance_form %}{{ advance_form.reference }}{% else %}<input type="text" name="reference" class="form-control">{% endif %}
           </div>
         </div>
         <div class="modal-footer bg-light border-top px-4 py-3">

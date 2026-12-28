@@ -103,8 +103,8 @@
     <tbody>
       <tr>
         <td class="fw-semibold">{% trans "إجمالي قيمة العقد والأقساط" %}</td>
-        <td class="text-end fw-bold">{{ contract.final_contract_price|floatformat:2 }}</td>
-        <td class="text-end text-success fw-bold">{{ contract.final_contract_price|floatformat:2 }}</td>
+        <td class="text-end fw-bold">{{ contract.final_contract_price|floatformat:2|intcomma }}</td>
+        <td class="text-end text-success fw-bold">{{ contract.final_contract_price|floatformat:2|intcomma }}</td>
         <td class="text-end font-monospace">0.00</td>
         <td class="text-center text-success fw-bold">{% trans "براءة ذمة تامة" %}</td>
       </tr>

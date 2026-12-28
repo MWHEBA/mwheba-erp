@@ -87,6 +87,8 @@ class MilestoneCollectionAlertsListView(LoginRequiredMixin, SmartPermissionRequi
         ]
 
         context = {
+            'title': _('تنبيهات الأقساط الهندسية'),
+            'icon': 'fas fa-bell',
             'page_obj': page_obj,
             'alerts': page_obj.object_list,
             'projects': RealEstateProject.objects.filter(is_archived=False),

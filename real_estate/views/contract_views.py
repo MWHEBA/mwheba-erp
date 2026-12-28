@@ -94,6 +94,8 @@ class ContractListView(LoginRequiredMixin, SmartPermissionRequiredMixin, View):
             })
 
         context = {
+            'title': _('عقود البيع العقارية'),
+            'icon': 'fas fa-file-signature',
             'page_obj': page_obj,
             'contracts': page_obj.object_list,
             'projects': RealEstateProject.objects.filter(is_archived=False),
@@ -187,6 +189,8 @@ class ContractDetailView(LoginRequiredMixin, SmartPermissionRequiredMixin, View)
         can_terminate = contract.status in ['ACTIVE', 'UNDER_APPROVAL']
 
         context = {
+            'title': f"{_('عقد بيع')} — {contract.contract_number}",
+            'icon': 'fas fa-file-signature',
             'contract': contract,
             'co_owners': co_owners,
             'installment_items': installment_items,
@@ -355,6 +359,8 @@ class ContractCreateView(LoginRequiredMixin, SmartPermissionRequiredMixin, View)
         ]
 
         context = {
+            'title': _('إبرام عقد بيع عقاري جديد'),
+            'icon': 'fas fa-file-signature',
             'customers': customers,
             'available_units': available_units,
             'currencies': currencies,
@@ -844,6 +850,8 @@ class ContractOfficialPrintView(LoginRequiredMixin, SmartPermissionRequiredMixin
         verification_hash = hashlib.sha256(raw_seed.encode('utf-8')).hexdigest()
 
         context = {
+            'title': f"{_('عقد بيع')} — {contract.contract_number}",
+            'icon': 'fas fa-file-signature',
             'contract': contract,
             'co_owners': co_owners,
             'installment_items': installment_items,
@@ -893,12 +901,16 @@ class ContractStatementPrintView(LoginRequiredMixin, SmartPermissionRequiredMixi
         )
         verification_hash = hashlib.sha256(raw_seed.encode('utf-8')).hexdigest()
 
+        remaining_balance = clearance_eval['remaining_balance']
+        if contract.status == PropertyContract.ContractStatus.TERMINATED:
+            remaining_balance = Decimal('0.00')
+
         context = {
             'contract': contract,
             'verified_down_payment': verified_dp,
             'paid_installments_total': paid_installments_total,
             'total_paid': clearance_eval['total_paid'],
-            'remaining_balance': clearance_eval['remaining_balance'],
+            'remaining_balance': remaining_balance,
             'is_cleared': clearance_eval['is_cleared'],
             'installment_items': installment_items,
             'cheque_allocations': cheque_allocations,

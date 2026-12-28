@@ -18,16 +18,26 @@
               {% if vo_form %}{{ vo_form.order_number }}{% else %}<input type="text" name="order_number" class="form-control" placeholder="VO-001" required>{% endif %}
             </div>
             <div class="col-12 col-md-6">
+              <label class="form-label fw-bold">{% trans "نوع أمر التغيير" %}</label>
+              {% if vo_form %}{{ vo_form.variation_type }}{% else %}<select name="variation_type" class="form-select" required>
+                <option value="QUANTITY_INCREASE">{% trans "زيادة كميات" %}</option>
+              </select>{% endif %}
+            </div>
+            <div class="col-12 col-md-4">
+              <label class="form-label fw-bold">{% trans "الأثر المالي الصافي" %}</label>
+              {% if vo_form %}{{ vo_form.net_value_impact }}{% else %}<input type="number" step="0.01" name="net_value_impact" class="form-control" required>{% endif %}
+            </div>
+            <div class="col-12 col-md-4">
               <label class="form-label fw-bold">{% trans "تمديد المدة الزمنية (أيام)" %}</label>
-              {% if vo_form %}{{ vo_form.time_extension_days }}{% else %}<input type="number" name="time_extension_days" class="form-control" value="0" min="0">{% endif %}
+              {% if vo_form %}{{ vo_form.approved_additional_days }}{% else %}<input type="number" name="approved_additional_days" class="form-control" value="0" min="0">{% endif %}
+            </div>
+            <div class="col-12 col-md-4">
+              <label class="form-label fw-bold">{% trans "مرجع اعتماد الاستشاري" %}</label>
+              {% if vo_form %}{{ vo_form.consultant_approval_ref }}{% else %}<input type="text" name="consultant_approval_ref" class="form-control">{% endif %}
             </div>
             <div class="col-12">
-              <label class="form-label fw-bold">{% trans "المبرر الفني والهندسي لأمر التغيير" %}</label>
-              {% if vo_form %}{{ vo_form.reason }}{% else %}<textarea name="reason" rows="3" class="form-control" placeholder="{% trans 'اكتب أسباب التعديل أو الأعمال المستجدة...' %}" required></textarea>{% endif %}
-            </div>
-            <div class="col-12">
-              <label class="form-label fw-bold">{% trans "ملاحظات إضافية" %}</label>
-              {% if vo_form %}{{ vo_form.notes }}{% else %}<textarea name="notes" rows="2" class="form-control"></textarea>{% endif %}
+              <label class="form-label fw-bold">{% trans "المبرر الفني ووصف أمر التغيير" %}</label>
+              {% if vo_form %}{{ vo_form.description }}{% else %}<textarea name="description" rows="3" class="form-control" placeholder="{% trans 'اكتب أسباب التعديل أو الأعمال المستجدة...' %}" required></textarea>{% endif %}
             </div>
           </div>
         </div>

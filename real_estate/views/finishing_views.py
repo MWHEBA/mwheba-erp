@@ -103,6 +103,11 @@ class FinishingOrderListView(LoginRequiredMixin, SmartPermissionRequiredMixin, L
         context = super().get_context_data(**kwargs)
         all_orders = UnitFinishingOrder.objects.all()
 
+        context['title'] = _('أوامر تشطيب وتعديل الوحدات')
+        context['icon'] = 'fas fa-paint-roller'
+        context['active_menu'] = 're_finishing'
+        context['active_submenu'] = 'custom_variations' if self.request.GET.get('order_type') == 'CUSTOM_VARIATION' else 'finishing_orders'
+
         context['breadcrumb_items'] = [
             {'title': _('الرئيسية'), 'url': reverse('core:dashboard'), 'icon': 'fa-home'},
             {'title': _('التطوير العقاري'), 'url': reverse('real_estate:dashboard'), 'icon': 'fa-building'},
@@ -174,6 +179,11 @@ class FinishingOrderKanbanView(LoginRequiredMixin, SmartPermissionRequiredMixin,
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
+        context['title'] = _('لوحة كانبان لأوامر التشطيب')
+        context['icon'] = 'fas fa-columns'
+        context['active_menu'] = 're_finishing'
+        context['active_submenu'] = 'finishing_kanban'
+
         context['breadcrumb_items'] = [
             {'title': _('الرئيسية'), 'url': reverse('core:dashboard'), 'icon': 'fa-home'},
             {'title': _('التطوير العقاري'), 'url': reverse('real_estate:dashboard'), 'icon': 'fa-building'},
@@ -213,6 +223,11 @@ class FinishingOrderDetailView(LoginRequiredMixin, SmartPermissionRequiredMixin,
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
         order = self.object
+
+        context['title'] = f"{_('أمر تشطيب')} {order.order_number}"
+        context['icon'] = 'fas fa-paint-roller'
+        context['active_menu'] = 're_finishing'
+        context['active_submenu'] = 'finishing_orders'
 
         context['breadcrumb_items'] = [
             {'title': _('الرئيسية'), 'url': reverse('core:dashboard'), 'icon': 'fa-home'},
@@ -324,6 +339,11 @@ class FinishingOrderCreateView(LoginRequiredMixin, SmartPermissionRequiredMixin,
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
+        context['title'] = _('إنشاء طلب تشطيب جديد')
+        context['icon'] = 'fas fa-plus-circle'
+        context['active_menu'] = 're_finishing'
+        context['active_submenu'] = 'finishing_orders'
+
         context['breadcrumb_items'] = [
             {'title': _('الرئيسية'), 'url': reverse('core:dashboard'), 'icon': 'fa-home'},
             {'title': _('التطوير العقاري'), 'url': reverse('real_estate:dashboard'), 'icon': 'fa-building'},
@@ -385,6 +405,11 @@ class FinishingCatalogView(LoginRequiredMixin, SmartPermissionRequiredMixin, Tem
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
+        context['title'] = _('دليل كتالوج ومواصفات التشطيب')
+        context['icon'] = 'fas fa-palette'
+        context['active_menu'] = 're_finishing'
+        context['active_submenu'] = 'finishing_catalog'
+
         context['breadcrumb_items'] = [
             {'title': _('الرئيسية'), 'url': reverse('core:dashboard'), 'icon': 'fa-home'},
             {'title': _('التطوير العقاري'), 'url': reverse('real_estate:dashboard'), 'icon': 'fa-building'},
@@ -492,6 +517,11 @@ class FinishingOrderWizardView(LoginRequiredMixin, SmartPermissionRequiredMixin,
         if not workspaces.exists() and self.request.user.has_perm('real_estate.change_unitfinishingorder'):
             workspaces = FinishingPricingService.provision_default_workspaces(order.unit.project)
         context['workspaces'] = workspaces
+
+        context['title'] = f"{_('ساحر ومقايسة الفراغات')} — {order.order_number}"
+        context['icon'] = 'fas fa-magic'
+        context['active_menu'] = 're_finishing'
+        context['active_submenu'] = 'finishing_orders'
 
         context['breadcrumb_items'] = [
             {'title': _('الرئيسية'), 'url': reverse('core:dashboard'), 'icon': 'fa-home'},

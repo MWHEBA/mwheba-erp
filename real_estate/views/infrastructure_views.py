@@ -81,6 +81,8 @@ class InfrastructureAssetListView(LoginRequiredMixin, SmartPermissionRequiredMix
             })
 
         context = {
+            'title': _('البنية التحتية المشتركة'),
+            'icon': 'fas fa-network-wired',
             'page_obj': page_obj,
             'assets': page_obj.object_list,
             'recent_apportionments': recent_apportionments,
@@ -111,6 +113,8 @@ class InfrastructureAssetCreateView(LoginRequiredMixin, SmartPermissionRequiredM
             {'title': _('أصل جديد'), 'active': True},
         ]
         return {
+            'title': _('إضافة أصل بنية تحتية مشترك'),
+            'icon': 'fas fa-network-wired',
             'type_choices': SharedInfrastructureAsset.InfrastructureType.choices,
             'form_data': form_data or {},
             'breadcrumb_items': breadcrumb_items,
@@ -172,6 +176,8 @@ class InfrastructureApportionmentCreateView(LoginRequiredMixin, SmartPermissionR
             {'title': _('محضر توزيع جديد'), 'active': True},
         ]
         return {
+            'title': _('إنشاء محضر توزيع تكاليف البنية التحتية'),
+            'icon': 'fas fa-sitemap',
             'assets': assets,
             'projects': projects,
             'allocation_basis_choices': SharedInfrastructureApportionment.AllocationBasis.choices,
@@ -256,6 +262,8 @@ class InfrastructureApportionmentDetailView(LoginRequiredMixin, SmartPermissionR
         ]
 
         context = {
+            'title': f"{_('محضر توزيع')} {apportionment.apportionment_number}",
+            'icon': 'fas fa-sitemap',
             'apportionment': apportionment,
             'lines': lines,
             'can_post': can_post,

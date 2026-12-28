@@ -106,6 +106,8 @@ class SnagItemListView(LoginRequiredMixin, SmartPermissionRequiredMixin, View):
         projects = RealEstateProject.objects.filter(is_archived=False).order_by('name')
 
         context = {
+            'title': _('بنود وملاحظات فحص الموقع (Snag List)'),
+            'icon': 'fas fa-clipboard-check',
             'page_obj': page_obj,
             'snags': page_obj.object_list,
             'units': units,

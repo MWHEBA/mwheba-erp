@@ -22,7 +22,7 @@ from django.db import transaction
 from django.utils import timezone
 
 from users.mixins import SmartPermissionRequiredMixin
-from real_estate.views.validation_helpers import parse_decimal_input
+from real_estate.views.validation_helpers import parse_decimal_input, format_validation_error
 from real_estate.models import (
     ContractorProgressCertificate,
     ContractorCertificateItem,
@@ -145,12 +145,14 @@ class ContractorCertificateListView(LoginRequiredMixin, SmartPermissionRequiredM
         if request.user.has_perm('real_estate.add_contractorprogresscertificate') or request.user.is_superuser:
             header_buttons.append({
                 'url': reverse('real_estate:contractor_create'),
-                'label': _('مستخلص جديد'),
+                'text': _('مستخلص جديد'),
                 'icon': 'fa-plus',
                 'class': 'btn-primary'
             })
 
         context = {
+            'title': _('مستخلصات المقاولين الإنشائية'),
+            'icon': 'fas fa-file-invoice-dollar',
             'page_obj': page_obj,
             'certificates': page_obj.object_list,
             'projects': RealEstateProject.objects.filter(is_archived=False).order_by('name'),
@@ -208,7 +210,7 @@ class ContractorCertificateDetailView(LoginRequiredMixin, SmartPermissionRequire
         header_buttons = [
             {
                 'url': reverse('real_estate:contractor_print', kwargs={'pk': cert.pk}),
-                'label': _('طباعة المستخلص الهندسي'),
+                'text': _('طباعة المستخلص الهندسي'),
                 'icon': 'fa-print',
                 'class': 'btn-outline-secondary'
             }
@@ -218,7 +220,7 @@ class ContractorCertificateDetailView(LoginRequiredMixin, SmartPermissionRequire
             if request.user.has_perm('real_estate.change_contractorprogresscertificate') or request.user.is_superuser:
                 header_buttons.append({
                     'url': reverse('real_estate:contractor_update', kwargs={'pk': cert.pk}),
-                    'label': _('تعديل المستخلص'),
+                    'text': _('تعديل المستخلص'),
                     'icon': 'fa-edit',
                     'class': 'btn-outline-primary'
                 })
@@ -259,6 +261,8 @@ class ContractorCertificateDetailView(LoginRequiredMixin, SmartPermissionRequire
             critical_snags_count = qs_snags.filter(severity=UnitSnagItem.SnagSeverity.CRITICAL_BLOCKER).count()
 
         context = {
+            'title': f"{_('مستخلص مقاول')} {cert.certificate_number}",
+            'icon': 'fas fa-file-invoice-dollar',
             'cert': cert,
             'items': items,
             'mos_list': mos_list,
@@ -320,6 +324,8 @@ class ContractorCertificateCreateView(LoginRequiredMixin, SmartPermissionRequire
         ]
 
         context = {
+            'title': _('إنشاء مستخلص مقاول جديد'),
+            'icon': 'fas fa-file-invoice-dollar',
             'form': form,
             'formset': formset,
             'selected_contract': contract,
@@ -460,6 +466,8 @@ class ContractorCertificateUpdateView(LoginRequiredMixin, SmartPermissionRequire
         ]
 
         context = {
+            'title': _('تعديل مستخلص مقاول'),
+            'icon': 'fas fa-file-invoice-dollar',
             'cert': cert,
             'form': form,
             'formset': formset,
@@ -546,10 +554,11 @@ class ContractorCertificateSubmitView(LoginRequiredMixin, SmartPermissionRequire
                 return JsonResponse({'success': False, 'message': str(e)}, status=400)
             messages.error(request, str(e))
         except Exception as e:
-            logger.error(f"Error submitting certificate {cert.certificate_number}: {e}", exc_info=True)
+            err_msg = format_validation_error(e)
+            logger.error(f"Error submitting certificate {cert.certificate_number}: {err_msg}", exc_info=True)
             if request.headers.get('X-Requested-With') == 'XMLHttpRequest':
-                return JsonResponse({'success': False, 'message': str(e)}, status=400)
-            messages.error(request, str(e))
+                return JsonResponse({'success': False, 'message': err_msg}, status=400)
+            messages.error(request, err_msg)
 
         return redirect('real_estate:contractor_detail', pk=cert.pk)
 
@@ -573,10 +582,11 @@ class ContractorCertificatePostGLView(LoginRequiredMixin, SmartPermissionRequire
                 return JsonResponse({'success': False, 'message': str(e)}, status=400)
             messages.error(request, str(e))
         except Exception as e:
-            logger.error(f"Error posting certificate {cert.certificate_number}: {e}", exc_info=True)
+            err_msg = format_validation_error(e)
+            logger.error(f"Error posting certificate {cert.certificate_number}: {err_msg}", exc_info=True)
             if request.headers.get('X-Requested-With') == 'XMLHttpRequest':
-                return JsonResponse({'success': False, 'message': str(e)}, status=400)
-            messages.error(request, str(e))
+                return JsonResponse({'success': False, 'message': err_msg}, status=400)
+            messages.error(request, err_msg)
 
         return redirect('real_estate:contractor_detail', pk=cert.pk)
 
@@ -607,10 +617,11 @@ class ContractorCertificateStornoReverseView(LoginRequiredMixin, SmartPermission
                     return JsonResponse({'success': True, 'message': msg})
                 messages.success(request, msg)
             except Exception as e:
-                logger.error(f"Error reversing certificate {cert.certificate_number}: {e}", exc_info=True)
+                err_msg = format_validation_error(e)
+                logger.error(f"Error reversing certificate {cert.certificate_number}: {err_msg}", exc_info=True)
                 if request.headers.get('X-Requested-With') == 'XMLHttpRequest':
-                    return JsonResponse({'success': False, 'message': str(e)}, status=400)
-                messages.error(request, str(e))
+                    return JsonResponse({'success': False, 'message': err_msg}, status=400)
+                messages.error(request, err_msg)
         else:
             err_msg = _("يرجى ذكر سبب الإلغاء والقيد العكسي بدقة.")
             if request.headers.get('X-Requested-With') == 'XMLHttpRequest':
@@ -652,10 +663,11 @@ class ContractorCertificateRetentionReleaseView(LoginRequiredMixin, SmartPermiss
                     return JsonResponse({'success': True, 'message': msg})
                 messages.success(request, msg)
             except Exception as e:
-                logger.error(f"Error releasing retention for contract {contract.contract_number}: {e}", exc_info=True)
+                err_msg = format_validation_error(e)
+                logger.error(f"Error releasing retention for contract {contract.contract_number}: {err_msg}", exc_info=True)
                 if request.headers.get('X-Requested-With') == 'XMLHttpRequest':
-                    return JsonResponse({'success': False, 'message': str(e)}, status=400)
-                messages.error(request, str(e))
+                    return JsonResponse({'success': False, 'message': err_msg}, status=400)
+                messages.error(request, err_msg)
         else:
             err_msg = _("يرجى استيفاء بيانات الإفراج عن التأمين.")
             if request.headers.get('X-Requested-With') == 'XMLHttpRequest':
@@ -691,10 +703,11 @@ class ContractorCertificateSettleInstallmentView(LoginRequiredMixin, SmartPermis
                 return JsonResponse({'success': True, 'message': msg})
             messages.success(request, msg)
         except Exception as e:
-            logger.error(f"Error settling installment {installment.id}: {e}", exc_info=True)
+            err_msg = format_validation_error(e)
+            logger.error(f"Error settling installment {installment.id}: {err_msg}", exc_info=True)
             if request.headers.get('X-Requested-With') == 'XMLHttpRequest':
-                return JsonResponse({'success': False, 'message': str(e)}, status=400)
-            messages.error(request, str(e))
+                return JsonResponse({'success': False, 'message': err_msg}, status=400)
+            messages.error(request, err_msg)
 
         return redirect('real_estate:contractor_detail', pk=installment.certificate.pk)
 
@@ -723,7 +736,10 @@ class ContractorCertificateExcelImportView(LoginRequiredMixin, SmartPermissionRe
         if uploaded_file.size > 10 * 1024 * 1024:
             messages.error(request, _('حجم الملف يتجاوز الحد الأقصى المسموح (10 ميجابايت).'))
             return redirect('real_estate:contractor_detail', pk=cert.pk)
-        replace_items = request.POST.get('replace_existing_items') == 'on'
+        replace_items = (
+            request.POST.get('replace_existing_items') in ('on', 'true', '1')
+            or request.POST.get('replace_items') in ('on', 'true', '1')
+        )
 
         imported_count = 0
         try:
@@ -816,6 +832,8 @@ class ContractorCertificatePrintView(LoginRequiredMixin, SmartPermissionRequired
         backcharges = cert.backcharges.select_related('snag_item', 'beneficiary_contractor').order_by('-id')
 
         context = {
+            'title': f"{_('مستخلص مقاول')} {cert.certificate_number}",
+            'icon': 'fas fa-file-invoice-dollar',
             'cert': cert,
             'items': items,
             'mos_list': mos_list,
@@ -851,12 +869,14 @@ class ConcreteBatchDeliveryListView(LoginRequiredMixin, SmartPermissionRequiredM
         ]
 
         context = {
+            'title': _('بونات توريد الخرسانة الجاهزة'),
+            'icon': 'fas fa-truck-moving',
             'page_obj': page_obj,
             'batches': page_obj.object_list,
             'projects': projects,
             'selected_project': project_id,
             'breadcrumb_items': breadcrumb_items,
-            'active_menu': 'real_estate',
+            'active_menu': 're_engineering',
             'active_submenu': 'concrete_batches',
         }
         return render(request, 'real_estate/concrete_batch_list.html', context)
@@ -933,11 +953,13 @@ class ConcreteReconciliationView(LoginRequiredMixin, SmartPermissionRequiredMixi
         ]
 
         context = {
+            'title': f"{_('المطابقة الثلاثية للخرسانة')} — {cert.certificate_number}",
+            'icon': 'fas fa-balance-scale',
             'cert': cert,
             'reconciliations': reconciliations,
             'deliveries': deliveries,
             'breadcrumb_items': breadcrumb_items,
-            'active_menu': 'real_estate',
-            'active_submenu': 'certificates',
+            'active_menu': 're_engineering',
+            'active_submenu': 'contractor_certificates',
         }
         return render(request, 'real_estate/concrete_reconciliation.html', context)

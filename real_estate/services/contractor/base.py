@@ -26,8 +26,6 @@ class ContractorBaseMixin:
         if not account:
             account = ChartOfAccounts.objects.filter(code=fallback_code).first()
         if not account or not account.is_active:
-            if account and not account.can_post_entries() and account.children.filter(is_active=True, is_leaf=True).exists():
-                return account.children.filter(is_active=True, is_leaf=True).first()
             raise ValidationError(
                 _("الحساب المحاسبي للدور '%(role)s' (كود %(code)s) غير مهيأ أو غير نشط في دليل الحسابات.") % {
                     'role': role_name,

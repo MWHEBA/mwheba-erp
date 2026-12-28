@@ -91,6 +91,8 @@ class ProjectListView(LoginRequiredMixin, SmartPermissionRequiredMixin, View):
             })
 
         context = {
+            'title': _('المشروعات العقارية'),
+            'icon': 'fas fa-city',
             'page_obj': page_obj,
             'projects': page_obj.object_list,
             'total_projects': total_projects,
@@ -132,6 +134,47 @@ class ProjectDetailView(LoginRequiredMixin, SmartPermissionRequiredMixin, View):
             {'title': project.name, 'active': True}
         ]
 
+        action_items = [
+            {
+                'url': reverse('real_estate:project_pricing', kwargs={'project_id': project.id}),
+                'text': _('مصفوفة التسعير'),
+                'icon': 'fa-tags',
+            }
+        ]
+
+        if request.user.has_perm('real_estate.add_propertyblock') or request.user.is_superuser:
+            action_items.append({
+                'url': 'javascript:void(0)',
+                'data_toggle': 'modal',
+                'data_target': '#addBlockModal',
+                'text': _('إضافة بلوك'),
+                'icon': 'fa-building',
+            })
+
+        if (request.user.has_perm('real_estate.add_propertyfloor') or request.user.is_superuser) and blocks.exists():
+            action_items.append({
+                'url': 'javascript:void(0)',
+                'data_toggle': 'modal',
+                'data_target': '#addFloorModal',
+                'text': _('إضافة دور'),
+                'icon': 'fa-layer-group',
+            })
+
+        if request.user.has_perm('real_estate.change_realestateproject') or request.user.is_superuser:
+            action_items.append({'divider': True})
+            action_items.append({
+                'url': 'javascript:void(0)',
+                'data_toggle': 'modal',
+                'data_target': '#projectCostTrueUpModal',
+                'text': _('تسوية تكلفة المشروع'),
+                'icon': 'fa-balance-scale',
+            })
+            action_items.append({
+                'url': reverse('real_estate:project_update', kwargs={'pk': project.id}),
+                'text': _('تعديل المشروع'),
+                'icon': 'fa-edit',
+            })
+
         header_buttons = [
             {
                 'url': reverse('real_estate:project_matrix', kwargs={'project_id': project.id}),
@@ -140,29 +183,18 @@ class ProjectDetailView(LoginRequiredMixin, SmartPermissionRequiredMixin, View):
                 'class': 'btn-outline-primary'
             },
             {
-                'url': reverse('real_estate:project_pricing', kwargs={'project_id': project.id}),
-                'text': _('مصفوفة التسعير'),
-                'icon': 'fa-tags',
-                'class': 'btn-outline-secondary'
+                'dropdown': True,
+                'text': _('إجراءات المشروع'),
+                'icon': 'fa-cogs',
+                'class': 'btn-primary',
+                'items': action_items,
             }
         ]
 
-        if request.user.has_perm('real_estate.change_realestateproject') or request.user.is_superuser:
-            header_buttons.append({
-                'toggle': 'modal',
-                'target': '#projectCostTrueUpModal',
-                'text': _('تسوية تكلفة المشروع'),
-                'icon': 'fa-balance-scale',
-                'class': 'btn-outline-warning'
-            })
-            header_buttons.append({
-                'url': reverse('real_estate:project_update', kwargs={'pk': project.id}),
-                'text': _('تعديل المشروع'),
-                'icon': 'fa-edit',
-                'class': 'btn-primary'
-            })
-
         context = {
+            'title': project.name,
+            'subtitle': project.code,
+            'icon': 'fas fa-city',
             'project': project,
             'blocks': blocks,
             'total_units': total_units,
@@ -197,6 +229,8 @@ class ProjectCreateView(LoginRequiredMixin, SmartPermissionRequiredMixin, View):
         ]
 
         context = {
+            'title': _('إنشاء مشروع عقاري جديد'),
+            'icon': 'fas fa-city',
             'currencies': currencies,
             'escrow_accounts': escrow_accounts,
             'status_choices': RealEstateProject.ProjectStatus.choices,
@@ -270,6 +304,8 @@ class ProjectUpdateView(LoginRequiredMixin, SmartPermissionRequiredMixin, View):
         ]
 
         context = {
+            'title': f"{_('تعديل مشروع')} — {project.name}",
+            'icon': 'fas fa-edit',
             'project': project,
             'currencies': currencies,
             'escrow_accounts': escrow_accounts,
@@ -392,3 +428,82 @@ class ProjectCostTrueUpExecuteView(LoginRequiredMixin, SmartPermissionRequiredMi
         except (ValidationError, InvalidOperation, ValueError) as exc:
             msg = exc.messages[0] if isinstance(exc, ValidationError) and exc.messages else str(exc)
             return JsonResponse({'success': False, 'error': msg}, status=400)
+
+
+class ProjectBlockCreateView(LoginRequiredMixin, SmartPermissionRequiredMixin, View):
+    """إضافة مبنى/بلوك جديد داخل مشروع عقاري من شاشة تفاصيل المشروع"""
+    permission_required = 'real_estate.add_propertyblock'
+
+    def post(self, request, pk):
+        from real_estate.models import PropertyBlock
+
+        project = get_object_or_404(RealEstateProject, pk=pk)
+        code = request.POST.get('code', '').strip().upper()
+        name = request.POST.get('name', '').strip()
+        try:
+            total_floors = int(request.POST.get('total_floors') or 1)
+        except (ValueError, TypeError):
+            total_floors = 1
+
+        if not code or not name:
+            messages.error(request, _('يرجى إدخال كود المبنى/البلوك واسمه.'))
+            return redirect('real_estate:project_detail', pk=project.pk)
+
+        if total_floors < 1:
+            messages.error(request, _('عدد الطوابق يجب أن يكون 1 على الأقل.'))
+            return redirect('real_estate:project_detail', pk=project.pk)
+
+        if PropertyBlock.objects.filter(project=project, code=code).exists():
+            messages.error(request, _('كود البلوك "%(code)s" مسجل مسبقاً في هذا المشروع.') % {'code': code})
+            return redirect('real_estate:project_detail', pk=project.pk)
+
+        PropertyBlock.objects.create(
+            project=project,
+            code=code,
+            name=name,
+            total_floors=total_floors,
+        )
+        messages.success(request, _('تمت إضافة البلوك "%(name)s" بنجاح.') % {'name': name})
+        return redirect('real_estate:project_detail', pk=project.pk)
+
+
+class ProjectFloorCreateView(LoginRequiredMixin, SmartPermissionRequiredMixin, View):
+    """إضافة دور/طابق جديد تحت بلوك محدد من شاشة تفاصيل المشروع"""
+    permission_required = 'real_estate.add_propertyfloor'
+
+    def post(self, request, pk):
+        from real_estate.models import PropertyBlock, PropertyFloor
+
+        project = get_object_or_404(RealEstateProject, pk=pk)
+        block_id = request.POST.get('block')
+        floor_name = request.POST.get('name', '').strip()
+        floor_type = request.POST.get('floor_type', PropertyFloor.FloorType.TYPICAL)
+        try:
+            floor_number = int(request.POST.get('floor_number'))
+        except (ValueError, TypeError):
+            messages.error(request, _('يرجى إدخال رقم دور صحيح.'))
+            return redirect('real_estate:project_detail', pk=project.pk)
+
+        block = PropertyBlock.objects.filter(pk=block_id, project=project).first()
+        if not block:
+            messages.error(request, _('يرجى اختيار بلوك صحيح تابع للمشروع.'))
+            return redirect('real_estate:project_detail', pk=project.pk)
+
+        if PropertyFloor.objects.filter(block=block, floor_number=floor_number).exists():
+            messages.error(
+                request,
+                _('الدور رقم %(num)s مسجل مسبقاً داخل البلوك "%(blk)s".') % {'num': floor_number, 'blk': block.name}
+            )
+            return redirect('real_estate:project_detail', pk=project.pk)
+
+        if not floor_name:
+            floor_name = _('الدور %(num)s') % {'num': floor_number}
+
+        PropertyFloor.objects.create(
+            block=block,
+            floor_number=floor_number,
+            floor_type=floor_type,
+            name=floor_name,
+        )
+        messages.success(request, _('تمت إضافة الدور "%(name)s" داخل "%(blk)s" بنجاح.') % {'name': floor_name, 'blk': block.name})
+        return redirect('real_estate:project_detail', pk=project.pk)

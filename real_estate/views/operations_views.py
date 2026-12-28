@@ -99,6 +99,8 @@ class MaintenanceFundListView(LoginRequiredMixin, SmartPermissionRequiredMixin, 
         ).select_related('customer', 'unit__project').order_by('contract_number')
 
         context = {
+            'title': _('صندوق وديعة الصيانة والمرافق'),
+            'icon': 'fas fa-piggy-bank',
             'page_obj': page_obj,
             'operations': page_obj.object_list,
             'projects': projects,
@@ -331,6 +333,8 @@ class LegalNoticeListView(LoginRequiredMixin, SmartPermissionRequiredMixin, View
             })
 
         context = {
+            'title': _('الإنذارات والمتابعة القانونية'),
+            'icon': 'fas fa-gavel',
             'page_obj': page_obj,
             'notices': page_obj.object_list,
             'search_query': search_query,
@@ -371,6 +375,8 @@ class LegalNoticeCreateView(LoginRequiredMixin, SmartPermissionRequiredMixin, Vi
         ]
 
         context = {
+            'title': _('إصدار إنذار قانوني جديد'),
+            'icon': 'fas fa-gavel',
             'contracts': contracts,
             'stage_choices': LegalNotice.EscalationStage.choices,
             'channel_choices': LegalNotice.NoticeChannel.choices,
@@ -496,6 +502,8 @@ class LandownerPartnershipListView(LoginRequiredMixin, SmartPermissionRequiredMi
             })
 
         context = {
+            'title': _('الشركاء وملاك الأراضي'),
+            'icon': 'fas fa-handshake',
             'page_obj': page_obj,
             'partnerships': page_obj.object_list,
             'search_query': search_query,
@@ -528,6 +536,8 @@ class LandownerPartnershipCreateView(LoginRequiredMixin, SmartPermissionRequired
         ]
 
         context = {
+            'title': _('إنشاء اتفاقية شراكة أرض جديدة'),
+            'icon': 'fas fa-handshake',
             'projects': projects,
             'type_choices': LandownerPartnership.PartnershipType.choices,
             'breadcrumb_items': breadcrumb_items,
@@ -607,6 +617,8 @@ class LandownerPartnershipDetailView(LoginRequiredMixin, SmartPermissionRequired
         ]
 
         context = {
+            'title': f"{_('شراكة مالك أرض')} — {partnership.partnership_number}",
+            'icon': 'fas fa-handshake',
             'partnership': partnership,
             'allocations': allocations,
             'available_units': available_units,
@@ -728,6 +740,8 @@ class UnitSwapListView(LoginRequiredMixin, SmartPermissionRequiredMixin, View):
             })
 
         context = {
+            'title': _('طلبات تبديل وترقية الوحدات'),
+            'icon': 'fas fa-exchange-alt',
             'page_obj': page_obj,
             'swaps': page_obj.object_list,
             'search_query': search_query,
@@ -768,6 +782,8 @@ class UnitSwapCreateView(LoginRequiredMixin, SmartPermissionRequiredMixin, View)
         ]
 
         context = {
+            'title': _('إنشاء طلب تبديل وحدة جديد'),
+            'icon': 'fas fa-exchange-alt',
             'contracts': contracts,
             'available_units': available_units,
             'settlement_methods': UnitSwapRecord.SettlementMethod.choices,
@@ -845,6 +861,8 @@ class UnitSwapDetailView(LoginRequiredMixin, SmartPermissionRequiredMixin, View)
         ]
 
         context = {
+            'title': f"{_('طلب تبديل وحدة')} — {swap.swap_number}",
+            'icon': 'fas fa-exchange-alt',
             'swap': swap,
             'breadcrumb_items': breadcrumb_items,
             'header_buttons': header_buttons,

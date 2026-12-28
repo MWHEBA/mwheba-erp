@@ -140,6 +140,8 @@ class SiteProjectReportView(LoginRequiredMixin, SmartPermissionRequiredMixin, Vi
             'ready_units_count': ready_units_count,
             'in_progress_count': in_progress_count,
             'blocked_units_count': blocked_units_count,
+            'title': f"{_('مصفوفة متابعة الموقع')} — {project.name}",
+            'icon': 'fas fa-th',
             'breadcrumb_items': breadcrumb_items,
         }
         return render(request, 'real_estate/site_project_report.html', context)

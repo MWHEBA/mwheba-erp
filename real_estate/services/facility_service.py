@@ -31,7 +31,7 @@ logger = logging.getLogger(__name__)
 class BuildingFacilityService:
     """
     محرك تشغيل وإدارة صندوق صيانة المرافق واتحاد الشاغلين:
-    - الفصل الصارم لأموال الصيانة في حساب بنكي مقيد (Restricted Cash 11170)
+    - الفصل الصارم لأموال الصيانة في حساب بنكي مقيد (Restricted Cash 11172)
     - إدارة أمانات الملاك في حساب التزامات مقيدة (Escrow Liability 21520)
     - إثبات عوائد الشهادات البنكية المعفاة كقيد ميزانية بحت (Balance Sheet Only) بدون المساس بقائمة الدخل (Zero P&L)
     - توزيع عجز الصيانة السنوي (Supplemental Maintenance Levy) على ملاك الوحدات بالتناسب مع المساحة الإجمالية
@@ -48,14 +48,8 @@ class BuildingFacilityService:
         except Exception:
             acc = None
 
-        if acc and acc.is_active and not getattr(acc, 'is_leaf', True):
-            acc = acc.children.filter(is_active=True, is_leaf=True).first()
-
         if not acc or not acc.is_active or not getattr(acc, 'is_leaf', True):
-            fallback_acc = ChartOfAccounts.objects.filter(code=fallback_code, is_active=True).first()
-            if fallback_acc and not getattr(fallback_acc, 'is_leaf', True):
-                fallback_acc = fallback_acc.children.filter(is_active=True, is_leaf=True).first()
-            acc = fallback_acc
+            acc = ChartOfAccounts.objects.filter(code=fallback_code, is_active=True).first()
 
         if not acc or not acc.is_active or not getattr(acc, 'is_leaf', True):
             raise ValidationError(
@@ -81,7 +75,7 @@ class BuildingFacilityService:
         if not subledger:
             cash_acc = restricted_cash_account or cls.get_or_resolve_account(
                 AccountRoleNames.REAL_ESTATE_RESTRICTED_CASH.value,
-                fallback_code="11170",
+                fallback_code="11172",
             )
             escrow_acc = maintenance_escrow_account or cls.get_or_resolve_account(
                 AccountRoleNames.REAL_ESTATE_MAINTENANCE_ESCROW_LIABILITY.value,
@@ -112,7 +106,7 @@ class BuildingFacilityService:
     ) -> MaintenanceFundOperation:
         """
         إثبات تحصيل وديعة صيانة تعاقدية من المشتري:
-        Dr: Restricted Cash (11170)
+        Dr: Restricted Cash (11172)
         Cr: Escrow Trust Liability (21520)
         """
         amount_dec = Decimal(str(amount))
@@ -134,7 +128,7 @@ class BuildingFacilityService:
         )
 
         cash_acc = subledger.restricted_cash_account or cls.get_or_resolve_account(
-            AccountRoleNames.REAL_ESTATE_RESTRICTED_CASH.value, fallback_code="11170"
+            AccountRoleNames.REAL_ESTATE_RESTRICTED_CASH.value, fallback_code="11172"
         )
         escrow_acc = subledger.maintenance_escrow_account or cls.get_or_resolve_account(
             AccountRoleNames.REAL_ESTATE_MAINTENANCE_ESCROW_LIABILITY.value, fallback_code="21520"
@@ -208,7 +202,7 @@ class BuildingFacilityService:
         """
         إثبات عوائد الشهادات والودائع البنكية لصندوق صيانة اتحاد الشاغلين (Tax-Free Balance Sheet Only):
         - ممنوع قطعياً المساس بقائمة الدخل (P&L) كإيراد فوائد تجنباً لضريبة 22.5%
-        Dr: Restricted Cash (11170)
+        Dr: Restricted Cash (11172)
         Cr: Escrow Trust Liability (21520)
         """
         amount_dec = Decimal(str(yield_amount))
@@ -234,7 +228,7 @@ class BuildingFacilityService:
         )
 
         cash_acc = subledger.restricted_cash_account or cls.get_or_resolve_account(
-            AccountRoleNames.REAL_ESTATE_RESTRICTED_CASH.value, fallback_code="11170"
+            AccountRoleNames.REAL_ESTATE_RESTRICTED_CASH.value, fallback_code="11172"
         )
         escrow_acc = subledger.maintenance_escrow_account or cls.get_or_resolve_account(
             AccountRoleNames.REAL_ESTATE_MAINTENANCE_ESCROW_LIABILITY.value, fallback_code="21520"
@@ -311,7 +305,7 @@ class BuildingFacilityService:
         """
         إثبات صرف مصروف تشغيلي من صندوق الصيانة (صيانة مصاعد، أمن، نظافة):
         Dr: Escrow Trust Liability (21520)
-        Cr: Restricted Cash (11170)
+        Cr: Restricted Cash (11172)
         """
         amount_dec = Decimal(str(expense_amount))
         if amount_dec <= Decimal("0.00"):
@@ -331,7 +325,7 @@ class BuildingFacilityService:
         )
 
         cash_acc = subledger.restricted_cash_account or cls.get_or_resolve_account(
-            AccountRoleNames.REAL_ESTATE_RESTRICTED_CASH.value, fallback_code="11170"
+            AccountRoleNames.REAL_ESTATE_RESTRICTED_CASH.value, fallback_code="11172"
         )
         escrow_acc = subledger.maintenance_escrow_account or cls.get_or_resolve_account(
             AccountRoleNames.REAL_ESTATE_MAINTENANCE_ESCROW_LIABILITY.value, fallback_code="21520"

@@ -30,7 +30,7 @@ class WarrantyDefectService:
     محرك إدارة ضمان ما بعد التسليم ومحاسبة تقاعس المقاولين:
     - فحص سريان فترات الضمان القانوني (سنة على التشطيبات / 10 سنوات ضمان عشري)
     - إسناد البلاغات لمقاولي الباطن وتحديد مهل الإصلاح (SLA)
-    - الخصم الآلي لتكاليف الإصلاح الفعلي من حساب تأمين ضمان أعمال المقاول (Contractor Retention 21310)
+    - الخصم الآلي لتكاليف الإصلاح الفعلي من حساب تأمين ضمان أعمال المقاول (Contractor Retention 21250)
     - العزل التام لقائمة الدخل (Zero P&L Impact) حيث يتم تمويل الإصلاح بالكامل من تأمين المقاول
     """
 
@@ -175,7 +175,7 @@ class WarrantyDefectService:
         إثبات تقاعس المقاول وتنفيذ الإصلاح المباشر وخصم التكلفة من تأمين المقاول:
         - فحص كفاية رصيد تأمين أعمال المقاول في المشروع
         - ترحيل القيد المحاسبي:
-          Dr: Contractor Retentions Payable (21310) [تخفيض التزام تأمين المقاول المحتجز]
+          Dr: Contractor Retentions Payable (21250) [تخفيض التزام تأمين المقاول المحتجز]
           Cr: Settlement Account (11110 نقدية / 11160 بنك / 21110 مورد الصيانة البديل)
         - حماية قائمة دخل المطور بنسبة 100% (Zero P&L Impact)
         """
@@ -205,14 +205,14 @@ class WarrantyDefectService:
                 }
             )
 
-        # استرجاع حساب تأمين أعمال المقاولين (21310)
+        # استرجاع حساب تأمين أعمال المقاولين (21250)
         retention_acc = AccountRoleRegistry.get_account(
             AccountRoleNames.REAL_ESTATE_CONTRACTOR_RETENTIONS_PAYABLE.value
         )
         if not retention_acc:
-            retention_acc = ChartOfAccounts.objects.filter(code="21310", is_active=True).first()
+            retention_acc = ChartOfAccounts.objects.filter(code="21250", is_active=True).first()
         if not retention_acc or not retention_acc.is_active:
-            raise ValidationError(_("حساب تأمينات مقاولي الباطن المحتجزة (21310) غير معرف أو غير نشط."))
+            raise ValidationError(_("حساب تأمينات مقاولي الباطن المحتجزة (21250) غير معرف أو غير نشط."))
 
         proj_code = project.code
         currency_str = getattr(ticket.contract.currency, 'code', 'EGP') if ticket.contract.currency else 'EGP'

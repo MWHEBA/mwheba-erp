@@ -43,7 +43,7 @@ class ContractorRetentionAndSettlementMixin(ContractorBaseMixin):
     ) -> JournalEntry:
         """
         الإفراج عن تأمين حسن التنفيذ (50% استلام ابتدائي و50% استلام نهائي بعد سنة الصيانة)
-        Dr: Contractor Retentions Payable (21310)
+        Dr: Contractor Retentions Payable (21250)
         Cr: Defect Rectification Recovery (42201 - إن وجدت خصومات عيوب)
         Cr: Contractor / Assigned Bank Payable (21110)
         """
@@ -119,7 +119,7 @@ class ContractorRetentionAndSettlementMixin(ContractorBaseMixin):
                     }
                 )
 
-            retention_account = cls.get_or_resolve_account(AccountRoleNames.REAL_ESTATE_CONTRACTOR_RETENTIONS_PAYABLE.value, fallback_code="21310")
+            retention_account = cls.get_or_resolve_account(AccountRoleNames.REAL_ESTATE_CONTRACTOR_RETENTIONS_PAYABLE.value, fallback_code="21250")
             defect_account = cls.get_or_resolve_account("defect_rectification_recovery", fallback_code="42201")
 
             ret_line = existing_entry.lines.filter(account=retention_account).first()
@@ -180,17 +180,22 @@ class ContractorRetentionAndSettlementMixin(ContractorBaseMixin):
                     }
                 )
 
-        retention_account = cls.get_or_resolve_account(AccountRoleNames.REAL_ESTATE_CONTRACTOR_RETENTIONS_PAYABLE.value, fallback_code="21310")
+        retention_account = cls.get_or_resolve_account(AccountRoleNames.REAL_ESTATE_CONTRACTOR_RETENTIONS_PAYABLE.value, fallback_code="21250")
         defect_account = cls.get_or_resolve_account("defect_rectification_recovery", fallback_code="42201")
 
         if contract.is_garnished_by_court:
-            payable_account = cls.get_or_resolve_account("judicial_garnishment_escrow", fallback_code="21350")
+            payable_account = cls.get_or_resolve_account(AccountRoleNames.REAL_ESTATE_JUDICIAL_GARNISHMENT_ESCROW.value, fallback_code="21355")
         else:
             payable_account = getattr(contract.contractor, 'financial_account', None)
             if not payable_account or not payable_account.can_post_entries():
                 payable_account = cls.get_or_resolve_account(AccountRoleNames.SUPPLIER_PAYABLE_CONTROL.value, fallback_code="21110")
-                if not payable_account.can_post_entries() and payable_account.children.filter(is_active=True, is_leaf=True).exists():
-                    payable_account = payable_account.children.filter(is_active=True, is_leaf=True).first()
+                if not payable_account.can_post_entries():
+                    raise ValidationError(
+                        _("المقاول '%(name)s' غير مربوط بحساب مالي فرعي نشط في دليل الحسابات، ولا يمكن الترحيل على حساب المراقبة الرئيسي (%(code)s).") % {
+                            'name': contract.contractor.name,
+                            'code': payable_account.code,
+                        }
+                    )
 
         currency_str = getattr(contract.currency, 'code', 'EGP')
         proj_code = contract.project.code if contract.project else None
@@ -281,7 +286,7 @@ class ContractorRetentionAndSettlementMixin(ContractorBaseMixin):
         """
         سداد دفعة مجدولة من المستخلص بشيك بنكي آجل (PDC Cheque)
         Dr: Contractor Payable (21110)
-        Cr: Notes Payable - Cheques (21210)
+        Cr: Notes Payable - Cheques (21120)
         """
         inst = CertificatePaymentInstallmentSchedule.objects.select_for_update().get(id=installment.id)
         cert = inst.certificate
@@ -407,9 +412,14 @@ class ContractorRetentionAndSettlementMixin(ContractorBaseMixin):
         payable_account = getattr(cert.contractor, 'financial_account', None)
         if not payable_account or not payable_account.can_post_entries():
             payable_account = cls.get_or_resolve_account(AccountRoleNames.SUPPLIER_PAYABLE_CONTROL.value, fallback_code="21110")
-            if not payable_account.can_post_entries() and payable_account.children.filter(is_active=True, is_leaf=True).exists():
-                payable_account = payable_account.children.filter(is_active=True, is_leaf=True).first()
-        notes_payable_account = cls.get_or_resolve_account("notes_payable", fallback_code="21210")
+            if not payable_account.can_post_entries():
+                raise ValidationError(
+                    _("المقاول '%(name)s' غير مربوط بحساب مالي فرعي نشط في دليل الحسابات، ولا يمكن الترحيل على حساب المراقبة الرئيسي (%(code)s).") % {
+                        'name': cert.contractor.name,
+                        'code': payable_account.code,
+                    }
+                )
+        notes_payable_account = cls.get_or_resolve_account(AccountRoleNames.NOTES_PAYABLE_CONTROL.value, fallback_code="21120")
 
         currency_str = getattr(cert.currency, 'code', 'EGP')
         proj_code = cert.project.code if cert.project else None

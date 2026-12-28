@@ -42,6 +42,8 @@ class SiteDailyLogCreateView(LoginRequiredMixin, SmartPermissionRequiredMixin, V
             {'title': _('تسجيل يومية موقع ميدانية'), 'active': True},
         ]
         return render(request, 'real_estate/site_daily_log_form.html', {
+            'title': _('تسجيل يومية موقع ميدانية'),
+            'icon': 'fas fa-clipboard-list',
             'form': form,
             'project': project,
             'breadcrumb_items': breadcrumb_items
@@ -65,6 +67,8 @@ class SiteDailyLogCreateView(LoginRequiredMixin, SmartPermissionRequiredMixin, V
             {'title': _('تسجيل يومية موقع ميدانية'), 'active': True},
         ]
         return render(request, 'real_estate/site_daily_log_form.html', {
+            'title': _('تسجيل يومية موقع ميدانية'),
+            'icon': 'fas fa-clipboard-list',
             'form': form,
             'project': project,
             'breadcrumb_items': breadcrumb_items
@@ -306,25 +310,27 @@ class SiteReportsLandingView(LoginRequiredMixin, SmartPermissionRequiredMixin, V
         header_buttons = [
             {
                 'url': reverse('real_estate:project_list'),
-                'label': _('دليل المشروعات'),
+                'text': _('دليل المشروعات'),
                 'icon': 'fa-building',
                 'class': 'btn-outline-secondary',
             },
             {
                 'url': reverse('real_estate:snag_list'),
-                'label': _('ملاحظات الفحص (Snag List)'),
+                'text': _('ملاحظات الفحص (Snag List)'),
                 'icon': 'fa-clipboard-check',
                 'class': 'btn-outline-danger',
             },
             {
                 'url': reverse('real_estate:milestone_collection_alerts'),
-                'label': _('تنبيهات الأقساط الهندسية'),
+                'text': _('تنبيهات الأقساط الهندسية'),
                 'icon': 'fa-bell',
                 'class': 'btn-outline-primary',
             },
         ]
 
         context = {
+            'title': _('لوحة متابعة تقارير الموقع الميدانية'),
+            'icon': 'fas fa-hard-hat',
             'project_cards': project_cards,
             'total_projects': total_projects,
             'total_blocks': total_blocks,

@@ -34,18 +34,19 @@ class ContractorCertificatePostingMixin(ContractorBaseMixin):
     ) -> JournalEntry:
         """إصدار قيد المستخلص القديم بدقة تامة للحفاظ على التوافقية الرجعية الكاملة"""
         wip_account = cls.get_or_resolve_account(AccountRoleNames.REAL_ESTATE_WIP_CONSTRUCTION.value, fallback_code="12101")
-        retention_account = cls.get_or_resolve_account(AccountRoleNames.REAL_ESTATE_CONTRACTOR_RETENTIONS_PAYABLE.value, fallback_code="21310")
+        retention_account = cls.get_or_resolve_account(AccountRoleNames.REAL_ESTATE_CONTRACTOR_RETENTIONS_PAYABLE.value, fallback_code="21250")
         payable_account = getattr(cert.contractor, 'financial_account', None)
         if not payable_account or not payable_account.can_post_entries():
-            payable_account = getattr(cert.contractor, 'financial_account', None)
-        if not payable_account or not payable_account.can_post_entries():
             payable_account = cls.get_or_resolve_account(AccountRoleNames.SUPPLIER_PAYABLE_CONTROL.value, fallback_code="21110")
-            if not payable_account.can_post_entries() and payable_account.children.filter(is_active=True, is_leaf=True).exists():
-                payable_account = payable_account.children.filter(is_active=True, is_leaf=True).first()
-            if not payable_account.can_post_entries() and payable_account.children.filter(is_active=True, is_leaf=True).exists():
-                payable_account = payable_account.children.filter(is_active=True, is_leaf=True).first()
+            if not payable_account.can_post_entries():
+                raise ValidationError(
+                    _("المقاول '%(name)s' غير مربوط بحساب مالي فرعي نشط في دليل الحسابات، ولا يمكن الترحيل على حساب المراقبة الرئيسي (%(code)s).") % {
+                        'name': cert.contractor.name,
+                        'code': payable_account.code,
+                    }
+                )
         wht_account = cls.get_or_resolve_account(AccountRoleNames.WITHHOLDING_TAX_PAYABLE.value, fallback_code="21330")
-        advance_account = cls.get_or_resolve_account(AccountRoleNames.REAL_ESTATE_CONTRACTOR_ADVANCE.value, fallback_code="11350")
+        advance_account = cls.get_or_resolve_account(AccountRoleNames.REAL_ESTATE_CONTRACTOR_ADVANCE.value, fallback_code="11460")
 
         gross_addition = cert.current_period_work + cert.materials_on_site
 
@@ -165,14 +166,14 @@ class ContractorCertificatePostingMixin(ContractorBaseMixin):
 
         # الحسابات المدينة
         wip_account = cls.get_or_resolve_account(AccountRoleNames.REAL_ESTATE_WIP_CONSTRUCTION.value, fallback_code="12101")
-        vat_input_account = cls.get_or_resolve_account(AccountRoleNames.VAT_INPUT.value, fallback_code="11410")
+        vat_input_account = cls.get_or_resolve_account(AccountRoleNames.VAT_INPUT.value, fallback_code="11510")
 
         # الحسابات الدائنة
-        retention_account = cls.get_or_resolve_account(AccountRoleNames.REAL_ESTATE_CONTRACTOR_RETENTIONS_PAYABLE.value, fallback_code="21310")
+        retention_account = cls.get_or_resolve_account(AccountRoleNames.REAL_ESTATE_CONTRACTOR_RETENTIONS_PAYABLE.value, fallback_code="21250")
         cube_hold_account = cls.get_or_resolve_account("cube_test_hold", fallback_code="21315")
         syndicate_account = cls.get_or_resolve_account("syndicate_stamp", fallback_code="21345")
         car_ins_account = cls.get_or_resolve_account("car_insurance", fallback_code="21360")
-        advance_account = cls.get_or_resolve_account(AccountRoleNames.REAL_ESTATE_CONTRACTOR_ADVANCE.value, fallback_code="11350")
+        advance_account = cls.get_or_resolve_account(AccountRoleNames.REAL_ESTATE_CONTRACTOR_ADVANCE.value, fallback_code="11460")
         wht_account = cls.get_or_resolve_account(AccountRoleNames.WITHHOLDING_TAX_PAYABLE.value, fallback_code="21330")
         social_ins_account = cls.get_or_resolve_account("social_insurance_payable", fallback_code="21340")
         utilities_account = cls.get_or_resolve_account("site_utilities_recovery", fallback_code="42301")
@@ -185,14 +186,19 @@ class ContractorCertificatePostingMixin(ContractorBaseMixin):
 
         # حساب المقاول أو الحساب البنكي المتنازل له أو حساب الحجز القضائي
         if contract.is_garnished_by_court:
-            payable_account = cls.get_or_resolve_account("judicial_garnishment_escrow", fallback_code="21350")
+            payable_account = cls.get_or_resolve_account(AccountRoleNames.REAL_ESTATE_JUDICIAL_GARNISHMENT_ESCROW.value, fallback_code="21355")
             payout_desc = f"تجنيب مستحقات المقاول بحساب الأمانات القضائية (قضية {contract.garnishment_case_number}) - مستخلص {cert.certificate_number}"
         else:
             payable_account = getattr(cert.contractor, 'financial_account', None)
             if not payable_account or not payable_account.can_post_entries():
                 payable_account = cls.get_or_resolve_account(AccountRoleNames.SUPPLIER_PAYABLE_CONTROL.value, fallback_code="21110")
-                if not payable_account.can_post_entries() and payable_account.children.filter(is_active=True, is_leaf=True).exists():
-                    payable_account = payable_account.children.filter(is_active=True, is_leaf=True).first()
+                if not payable_account.can_post_entries():
+                    raise ValidationError(
+                        _("المقاول '%(name)s' غير مربوط بحساب مالي فرعي نشط في دليل الحسابات، ولا يمكن الترحيل على حساب المراقبة الرئيسي (%(code)s).") % {
+                            'name': cert.contractor.name,
+                            'code': payable_account.code,
+                        }
+                    )
             if contract.is_assigned_to_bank:
                 payout_desc = f"صافي مستحق لصالح {contract.assigned_bank_name} (IBAN: {contract.assigned_bank_iban}) - مستخلص {cert.certificate_number}"
             else:
@@ -465,7 +471,7 @@ class ContractorCertificatePostingMixin(ContractorBaseMixin):
             )
 
         if cert.unverified_work_holdback > Decimal("0.00"):
-            unverified_hold_account = cls.get_or_resolve_account("unverified_work_hold", fallback_code="21318")
+            unverified_hold_account = cls.get_or_resolve_account(AccountRoleNames.REAL_ESTATE_UNVERIFIED_WORK_HOLD.value, fallback_code="21318")
             lines.append(
                 JournalEntryLineData(
                     account_code=unverified_hold_account.code,
@@ -504,7 +510,7 @@ class ContractorCertificatePostingMixin(ContractorBaseMixin):
             )
 
         if cert.nominated_subcontractor_setoff > Decimal("0.00"):
-            subcontractor_account = cls.get_or_resolve_account("nominated_subcontractor_payable", fallback_code="21110")
+            subcontractor_account = cls.get_or_resolve_account(AccountRoleNames.REAL_ESTATE_NOMINATED_SUBCONTRACTOR_PAYABLE.value, fallback_code="21115")
             lines.append(
                 JournalEntryLineData(
                     account_code=subcontractor_account.code,
@@ -530,7 +536,7 @@ class ContractorCertificatePostingMixin(ContractorBaseMixin):
             )
 
         if cert.tripartite_supplier_liens_deduction > Decimal("0.00"):
-            lien_account = cls.get_or_resolve_account("tripartite_supplier_lien_payable", fallback_code="21310")
+            lien_account = cls.get_or_resolve_account(AccountRoleNames.REAL_ESTATE_TRIPARTITE_SUPPLIER_LIEN_PAYABLE.value, fallback_code="21250")
             lines.append(
                 JournalEntryLineData(
                     account_code=lien_account.code,
@@ -598,7 +604,7 @@ class ContractorCertificatePostingMixin(ContractorBaseMixin):
         rounding_diff = (total_debits - total_credits).quantize(Decimal("0.01"))
         if rounding_diff != Decimal("0.00"):
             if abs(rounding_diff) <= Decimal("0.05"):
-                rounding_account = cls.get_or_resolve_account("rounding_differences", fallback_code="42101")
+                rounding_account = cls.get_or_resolve_account(AccountRoleNames.ROUNDING_DIFFERENCE_ACCOUNT.value, fallback_code="54400")
                 if rounding_diff > Decimal("0.00"):
                     lines.append(
                         JournalEntryLineData(

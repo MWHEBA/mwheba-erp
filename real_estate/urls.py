@@ -31,6 +31,8 @@ urlpatterns = [
     path('projects/create/', project_views.ProjectCreateView.as_view(), name='project_create'),
     path('projects/<int:pk>/', project_views.ProjectDetailView.as_view(), name='project_detail'),
     path('projects/<int:pk>/edit/', project_views.ProjectUpdateView.as_view(), name='project_update'),
+    path('projects/<int:pk>/blocks/create/', project_views.ProjectBlockCreateView.as_view(), name='project_block_create'),
+    path('projects/<int:pk>/floors/create/', project_views.ProjectFloorCreateView.as_view(), name='project_floor_create'),
     path('projects/<int:pk>/cost-true-up/preview/', project_views.ApiProjectCostTrueUpPreviewView.as_view(), name='api_project_cost_true_up_preview'),
     path('projects/<int:pk>/cost-true-up/execute/', project_views.ProjectCostTrueUpExecuteView.as_view(), name='project_cost_true_up_execute'),
 

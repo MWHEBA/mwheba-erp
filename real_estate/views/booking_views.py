@@ -80,6 +80,8 @@ class BookingListView(LoginRequiredMixin, SmartPermissionRequiredMixin, View):
         ]
 
         context = {
+            'title': _('استمارات الحجز والأمانات'),
+            'icon': 'fas fa-bookmark',
             'page_obj': page_obj,
             'bookings': page_obj.object_list,
             'projects': RealEstateProject.objects.filter(is_archived=False),
@@ -131,6 +133,9 @@ class BookingDetailView(LoginRequiredMixin, SmartPermissionRequiredMixin, View):
         ]
 
         context = {
+            'title': _('تفاصيل استمارة الحجز'),
+            'subtitle': booking.booking_number,
+            'icon': 'fas fa-bookmark',
             'booking': booking,
             'settlement': getattr(booking, 'active_cancellation_settlement', None),
             'payment_accounts': payment_accounts,
@@ -354,6 +359,9 @@ class BookingOfficialPrintView(LoginRequiredMixin, SmartPermissionRequiredMixin,
                     payment_info['reference'] = debit_line.description
 
         context = {
+            'title': _('تفاصيل استمارة الحجز'),
+            'subtitle': booking.booking_number,
+            'icon': 'fas fa-bookmark',
             'booking': booking,
             'payment_info': payment_info,
             'verification_hash': verification_hash,
@@ -394,6 +402,9 @@ class BookingPublicVerificationView(View):
             masked_name = f"{c_name[:2]}{'*' * max(1, len(c_name)-2)}"
 
         context = {
+            'title': _('تفاصيل استمارة الحجز'),
+            'subtitle': booking.booking_number,
+            'icon': 'fas fa-bookmark',
             'booking': booking,
             'masked_name': masked_name,
             'verification_hash': verification_hash,
@@ -470,6 +481,8 @@ class BookingRecoveryListView(LoginRequiredMixin, SmartPermissionRequiredMixin, 
         ]
 
         context = {
+            'title': _('سجل تسويات واسترداد الحجوزات'),
+            'icon': 'fas fa-undo-alt',
             'settlements': page_obj.object_list,
             'page_obj': page_obj,
             'search_query': search_query,

@@ -82,7 +82,7 @@ def phase6_setup(db):
         defaults={'name': "مشروعات تحت التنفيذ - عقارات", 'account_type': asset_type, 'is_active': True, 'is_leaf': True}
     )
     retention_account, _ = ChartOfAccounts.objects.get_or_create(
-        code="21310",
+        code="21250",
         defaults={'name': "تأمين حسن تنفيذ مقاولي الباطن", 'account_type': liability_type, 'is_active': True, 'is_leaf': True}
     )
     payable_account, _ = ChartOfAccounts.objects.get_or_create(
@@ -94,7 +94,7 @@ def phase6_setup(db):
         defaults={'name': "ضريبة الخصم والإضافة", 'account_type': liability_type, 'is_active': True, 'is_leaf': True}
     )
     advance_account, _ = ChartOfAccounts.objects.get_or_create(
-        code="11350",
+        code="11460",
         defaults={'name': "دفعات مقدمة لمقاولي الباطن", 'account_type': asset_type, 'is_active': True, 'is_leaf': True}
     )
 
@@ -349,8 +349,8 @@ def test_verified_posting_generates_balanced_journal_entry(phase6_setup):
     """
     اختبار الترحيل المالي المحوكم بعد استيفاء الاعتمادات:
     Dr: WIP Construction Cost (12101) [450,000]
-    Cr: Retentions Payable (21310) [22,500]
-    Cr: Advance Recovery (11350) [40,000]
+    Cr: Retentions Payable (21250) [22,500]
+    Cr: Advance Recovery (11460) [40,000]
     Cr: WHT Payable (21330) [4,000]
     Cr: Supplier Payable (21110) [380,000 + 3,500 penalty = 383,500]
     """
@@ -394,8 +394,8 @@ def test_verified_posting_generates_balanced_journal_entry(phase6_setup):
 
     # فحص تفاصيل الحسابات
     wip_line = [l for l in lines if l.account.code == "12101"][0]
-    retention_line = [l for l in lines if l.account.code == "21310"][0]
-    advance_line = [l for l in lines if l.account.code == "11350"][0]
+    retention_line = [l for l in lines if l.account.code == "21250"][0]
+    advance_line = [l for l in lines if l.account.code == "11460"][0]
     wht_line = [l for l in lines if l.account.code == "21330"][0]
     payable_line = [l for l in lines if l.account.code == "21110"][0]
 

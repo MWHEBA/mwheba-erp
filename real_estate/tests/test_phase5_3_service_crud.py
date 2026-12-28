@@ -75,7 +75,7 @@ def service_setup(db):
 
     # Accounts for Warranty Retention Debit
     retention_acc, _ = ChartOfAccounts.objects.get_or_create(
-        code="21310",
+        code="21250",
         defaults={"name": "تأمينات مقاولي الباطن المحتجزة", "account_type": liability_type, "is_active": True}
     )
     cash_acc, _ = ChartOfAccounts.objects.get_or_create(
@@ -134,7 +134,7 @@ def service_setup(db):
         is_active=True
     )
 
-    # إنشاء مستخلص معتمد للمقاول ليكون له رصيد تأمين أعمال محتجز (21310)
+    # إنشاء مستخلص معتمد للمقاول ليكون له رصيد تأمين أعمال محتجز (21250)
     ContractorProgressCertificate.objects.create(
         certificate_number="CERT-SRV-001",
         project=project,
@@ -482,7 +482,7 @@ class TestPhase53WarrantyTickets:
         assert ticket.closure_notes == 'قام المقاول بإعادة الدهان وتسليم العميل'
 
     def test_warranty_contractor_default_and_debit_retention(self, client, service_setup):
-        """إثبات تقاعس المقاول والخصم من تأمين الأعمال (21310) مع العزل المالي"""
+        """إثبات تقاعس المقاول والخصم من تأمين الأعمال (21250) مع العزل المالي"""
         user = service_setup["user"]
         contract = service_setup["contract"]
         unit = service_setup["unit"]

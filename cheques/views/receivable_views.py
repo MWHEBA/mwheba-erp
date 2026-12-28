@@ -169,7 +169,7 @@ class ChequeReceivableListView(LoginRequiredMixin, PermissionRequiredMixin, View
         context = {
             'page_title': _('أوراق القبض والشيكات الواردة'),
             'page_subtitle': _('متابعة وإدارة دورة حياة الشيكات الواردة من التحصيل وحتى الإقفال'),
-            'page_icon': 'fa-money-check-alt',
+            'page_icon': 'fas fa-money-check-alt',
             'breadcrumb_items': breadcrumb_items,
             'header_buttons': header_buttons,
             'cheques': page_obj,
@@ -234,7 +234,7 @@ class ChequeReceivableCreateView(LoginRequiredMixin, PermissionRequiredMixin, Vi
         context = {
             'page_title': _('استلام شيك قبض جديد'),
             'page_subtitle': _('تسجيل بيانات الشيك الوارد والساحب ومستندات الضمان أو سداد الفواتير'),
-            'page_icon': 'fa-plus-circle',
+            'page_icon': 'fas fa-plus-circle',
             'breadcrumb_items': breadcrumb_items,
             'form': form,
         }
@@ -327,7 +327,7 @@ class ChequeReceivableDetailView(LoginRequiredMixin, PermissionRequiredMixin, Vi
         context = {
             'page_title': f"{_('شيك قبض رقم')} {cheque.cheque_number}",
             'page_subtitle': f"{_('إيصال')} {cheque.voucher_number} - {_('العميل')}: {cheque.customer.name if cheque.customer else cheque.drawer_name}",
-            'page_icon': 'fa-file-invoice',
+            'page_icon': 'fas fa-file-invoice',
             'breadcrumb_items': breadcrumb_items,
             'header_buttons': header_buttons,
             'cheque': cheque,

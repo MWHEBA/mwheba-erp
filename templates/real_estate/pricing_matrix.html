@@ -215,9 +215,12 @@
                 <a href="{% url 'real_estate:project_matrix' project_id=project.id %}" class="btn btn-outline-secondary px-3">
                   <i class="fas fa-th me-1"></i>{% trans "العودة للمصفوفة المعمارية" %}
                 </a>
-                <div class="d-flex gap-2">
+                <div class="d-flex flex-wrap gap-2">
                   <button type="submit" class="btn btn-primary px-4 fw-bold">
                     <i class="fas fa-save me-1"></i>{% trans "حفظ قواعد التسعير" %}
+                  </button>
+                  <button type="button" id="btn-preview-pricing" class="btn btn-outline-primary px-3 fw-bold">
+                    <i class="fas fa-eye me-1"></i>{% trans "معاينة الأسعار" %}
                   </button>
                   <button type="button" id="btn-apply-bulk-pricing" class="btn btn-success px-4 fw-bold">
                     <i class="fas fa-bolt me-1"></i>{% trans "تطبيق وحساب أسعار جميع الوحدات" %}
@@ -226,6 +229,29 @@
               </div>
             </form>
           </div>
+        </div>
+      </div>
+
+      <!-- Dry-Run Pricing Preview Section -->
+      <div id="pricing-preview-container" class="section-container mt-4 d-none">
+        <h5 class="section-title">
+          <i class="fas fa-eye me-2"></i>{% trans "معاينة الأسعار المقترحة (تجريبية - بدون تعديل فعلي)" %}
+        </h5>
+        <div id="pricing-preview-summary" class="row g-3 mb-3"></div>
+        <div class="table-responsive">
+          <table class="table table-bordered table-hover align-middle mb-0">
+            <thead class="table-light">
+              <tr>
+                <th>{% trans "كود الوحدة" %}</th>
+                <th>{% trans "الدور" %}</th>
+                <th>{% trans "سعر المتر الحالي" %}</th>
+                <th>{% trans "سعر المتر المقترح" %}</th>
+                <th>{% trans "الإجمالي الحالي" %}</th>
+                <th>{% trans "الإجمالي المقترح" %}</th>
+              </tr>
+            </thead>
+            <tbody id="pricing-preview-tbody"></tbody>
+          </table>
         </div>
       </div>
     </div>
@@ -237,7 +263,79 @@
 <script>
 document.addEventListener('DOMContentLoaded', function() {
   const form = document.getElementById('pricing-matrix-form');
+  const btnPreview = document.getElementById('btn-preview-pricing');
   const btnBulk = document.getElementById('btn-apply-bulk-pricing');
+  const previewContainer = document.getElementById('pricing-preview-container');
+  const previewSummary = document.getElementById('pricing-preview-summary');
+  const previewTbody = document.getElementById('pricing-preview-tbody');
+
+  function formatMoney(val) {
+    const num = Number(val || 0);
+    return num.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  }
+
+  btnPreview.addEventListener('click', function() {
+    btnPreview.disabled = true;
+    btnPreview.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span>{% trans "جاري المعاينة..." %}';
+    const formData = new FormData(form);
+
+    // Save config rules first (does NOT modify PropertyUnit prices), then run dry-run preview
+    fetch(window.location.pathname, {
+      method: 'POST',
+      body: formData,
+      headers: { 'X-Requested-With': 'XMLHttpRequest' }
+    })
+    .then(r => r.json())
+    .then(saveRes => {
+      if (!saveRes.success) {
+        throw new Error(saveRes.message || '{% trans "تعذر حفظ إعدادات المعاينة" %}');
+      }
+      return fetch('{% url "real_estate:api_preview_pricing" project_id=project.id %}', {
+        method: 'GET',
+        headers: { 'X-Requested-With': 'XMLHttpRequest' }
+      });
+    })
+    .then(r => r.json())
+    .then(data => {
+      btnPreview.disabled = false;
+      btnPreview.innerHTML = '<i class="fas fa-eye me-1"></i>{% trans "معاينة الأسعار" %}';
+      if (!data.success) {
+        if (window.showNotification) {
+          window.showNotification(data.message || '{% trans "فشلت المعاينة" %}', 'error', '{% trans "خطأ" %}');
+        }
+        return;
+      }
+      const rep = data.report || {};
+      previewSummary.innerHTML = `
+        <div class="col-12 col-md-4"><div class="p-2 border rounded bg-light"><small class="text-muted d-block">{% trans "إجمالي المحفظة قبل" %}</small><strong>${formatMoney(rep.total_portfolio_value_before)}</strong></div></div>
+        <div class="col-12 col-md-4"><div class="p-2 border rounded bg-light"><small class="text-muted d-block">{% trans "إجمالي المحفظة بعد" %}</small><strong>${formatMoney(rep.total_portfolio_value_after)}</strong></div></div>
+        <div class="col-12 col-md-4"><div class="p-2 border rounded bg-light"><small class="text-muted d-block">{% trans "الفرق المتوقع" %}</small><strong>${formatMoney(rep.portfolio_value_difference)}</strong></div></div>
+      `;
+      const units = rep.units || [];
+      previewTbody.innerHTML = units.map(u => `
+        <tr>
+          <td class="font-monospace fw-bold">${u.unit_code}</td>
+          <td>${u.floor}</td>
+          <td>${formatMoney(u.old_meter_price)}</td>
+          <td class="fw-bold text-primary">${formatMoney(u.new_meter_price)}</td>
+          <td>${formatMoney(u.old_total_price)}</td>
+          <td class="fw-bold text-success">${formatMoney(u.new_total_price)}</td>
+        </tr>
+      `).join('');
+      previewContainer.classList.remove('d-none');
+      if (window.showNotification) {
+        window.showNotification('{% trans "تم عرض المعاينة التجريبية بنجاح دون تعديل الأسعار الفعلية." %}', 'info', '{% trans "معاينة" %}');
+      }
+    })
+    .catch(err => {
+      btnPreview.disabled = false;
+      btnPreview.innerHTML = '<i class="fas fa-eye me-1"></i>{% trans "معاينة الأسعار" %}';
+      console.error(err);
+      if (window.showNotification) {
+        window.showNotification(err.message || '{% trans "حدث خطأ أثناء المعاينة." %}', 'error');
+      }
+    });
+  });
 
   form.addEventListener('submit', function(e) {
     e.preventDefault();

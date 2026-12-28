@@ -51,6 +51,8 @@ class RealEstateDashboardView(LoginRequiredMixin, SmartPermissionRequiredMixin, 
         ]
 
         context = {
+            'title': _('لوحة مؤشرات القطاع العقاري'),
+            'icon': 'fas fa-building',
             'total_projects': total_projects,
             'total_units': total_units,
             'available_units': available_units,

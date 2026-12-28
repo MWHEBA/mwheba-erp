@@ -203,6 +203,16 @@ class Cheque(models.Model):
         verbose_name = _('شيك')
         verbose_name_plural = _('الشيكات وأوراق القبض والدفع')
         ordering = ['-due_date', '-id']
+        permissions = [
+            ('deposit_cheque', _('إيداع شيكات بالبنك للتحصيل')),
+            ('collect_cheque', _('تحصيل وصرف الشيكات')),
+            ('bounce_cheque', _('إثبات ارتداد الشيكات')),
+            ('endorse_cheque', _('تظهير الشيكات للموردين')),
+            ('reverse_cheque_action', _('عكس حركات الشيكات')),
+            ('cancel_cheque', _('إلغاء الشيكات')),
+            ('convert_guarantee', _('تحويل شيكات الضمان')),
+            ('print_cheque', _('طباعة الشيكات البنكية')),
+        ]
         constraints = [
             models.CheckConstraint(check=models.Q(amount__gt=Decimal('0.00')), name='chk_cheque_amount_positive'),
             models.CheckConstraint(check=models.Q(collected_amount__gte=Decimal('0.00')), name='chk_cheque_collected_non_negative'),

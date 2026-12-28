@@ -79,6 +79,8 @@ class BrokerListView(LoginRequiredMixin, SmartPermissionRequiredMixin, View):
             })
 
         context = {
+            'title': _('الوسطاء والمسوقين العقاريين'),
+            'icon': 'fas fa-user-tie',
             'page_obj': page_obj,
             'brokers': page_obj.object_list,
             'search_query': search_query,
@@ -134,6 +136,8 @@ class BrokerDetailView(LoginRequiredMixin, SmartPermissionRequiredMixin, View):
             })
 
         context = {
+            'title': f"{_('ملف الوسيط')} — {broker.name}",
+            'icon': 'fas fa-user-tie',
             'broker': broker,
             'commissions': commissions,
             'total_commissions': total_commissions,
@@ -165,6 +169,8 @@ class BrokerCreateView(LoginRequiredMixin, SmartPermissionRequiredMixin, View):
         ]
 
         context = {
+            'title': _('تسجيل وسيط عقاري جديد'),
+            'icon': 'fas fa-user-plus',
             'broker_types': RealEstateBroker.BrokerType.choices,
             'accounts': accounts,
             'breadcrumb_items': breadcrumb_items,
@@ -245,6 +251,8 @@ class BrokerUpdateView(LoginRequiredMixin, SmartPermissionRequiredMixin, View):
         ]
 
         context = {
+            'title': f"{_('تعديل بيانات الوسيط')} — {broker.name}",
+            'icon': 'fas fa-user-edit',
             'broker': broker,
             'broker_types': RealEstateBroker.BrokerType.choices,
             'accounts': accounts,
@@ -332,6 +340,8 @@ class BrokerCommissionListView(LoginRequiredMixin, SmartPermissionRequiredMixin,
         ]
 
         context = {
+            'title': _('عمولات البيع والتسويق العقاري'),
+            'icon': 'fas fa-percentage',
             'page_obj': page_obj,
             'commissions': page_obj.object_list,
             'search_query': search_query,

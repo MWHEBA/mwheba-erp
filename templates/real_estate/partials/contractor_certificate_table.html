@@ -32,7 +32,7 @@
         <td class="small text-muted">{{ cert.period_start|date:"Y-m-d" }} &larr; {{ cert.period_end|date:"Y-m-d" }}</td>
         <td class="text-end fw-bold">{{ cert.gross_certified_work|floatformat:2|intcomma }}</td>
         <td class="text-end text-warning">{{ cert.retention_amount|floatformat:2|intcomma }}</td>
-        <td class="text-end fw-bold text-success">{{ cert.net_payable_amount|floatformat:2|intcomma }}</td>
+        <td class="text-end fw-bold text-success">{{ cert.net_amount|floatformat:2|intcomma }}</td>
         <td class="text-center">
           {% if cert.status == 'DRAFT' %}
           <span class="badge bg-secondary">{% trans "مسودة" %}</span>

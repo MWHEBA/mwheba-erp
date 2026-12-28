@@ -439,13 +439,13 @@
                 {% if perms.real_estate.view_contractorcontract or perms.real_estate.view_contractorprogresscertificate or perms.real_estate.view_clientvariationorder or perms.real_estate.view_unitsnagitem or user.is_superuser %}
                 <li class="sidebar-item">
                     <a href="#reEngineeringMenu"
-                        class="sidebar-link collapsed {% if active_menu == 're_engineering' or active_submenu in 'contractor_contracts,contractor_certificates,concrete_deliveries,snag_items' %}active{% endif %}"
+                        class="sidebar-link collapsed {% if active_menu == 're_engineering' or active_submenu in 'contractor_contracts,contractor_certificates,concrete_batches,concrete_deliveries,snag_items' %}active{% endif %}"
                         data-bs-toggle="collapse" aria-expanded="false">
                         <i class="fas fa-hard-hat sidebar-icon"></i>
                         <span class="sidebar-text">{% trans "المقاولات والتنفيذ" %}</span>
                         <i class="fas fa-chevron-down sidebar-arrow"></i>
                     </a>
-                    <ul class="collapse list-unstyled submenu {% if active_menu == 're_engineering' or active_submenu in 'contractor_contracts,contractor_certificates,concrete_deliveries,snag_items' %}show{% endif %}"
+                    <ul class="collapse list-unstyled submenu {% if active_menu == 're_engineering' or active_submenu in 'contractor_contracts,contractor_certificates,concrete_batches,concrete_deliveries,snag_items' %}show{% endif %}"
                         id="reEngineeringMenu">
                         {% if perms.real_estate.view_contractorcontract or user.is_superuser %}
                         <li>
@@ -463,8 +463,8 @@
                             </a>
                         </li>
                         <li>
-                            <a href="{% url 'real_estate:contractor_list' %}?type=CONCRETE"
-                                class="submenu-link {% if request.GET.type == 'CONCRETE' or active_submenu == 'concrete_deliveries' %}active{% endif %}">
+                            <a href="{% url 'real_estate:concrete_batch_list' %}"
+                                class="submenu-link {% if active_submenu == 'concrete_batches' or active_submenu == 'concrete_deliveries' %}active{% endif %}">
                                 <i class="fas fa-truck-loading me-2"></i>{% trans "الخرسانات / بونات التوريد" %}
                             </a>
                         </li>

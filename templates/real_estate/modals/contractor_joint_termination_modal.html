@@ -25,13 +25,39 @@
               <label class="form-label fw-bold">{% trans "تاريخ المحضر" %}</label>
               {% if termination_form %}{{ termination_form.survey_date }}{% else %}<input type="date" name="survey_date" class="form-control" value="{% now 'Y-m-d' %}" required>{% endif %}
             </div>
-            <div class="col-12">
-              <label class="form-label fw-bold">{% trans "سبب إنهاء العقد ومسوغاته" %}</label>
-              {% if termination_form %}{{ termination_form.termination_reason }}{% else %}<textarea name="termination_reason" rows="3" class="form-control" placeholder="{% trans 'فسخ رضائي، سحب أعمال بسبب التأخر، اتفاق تصفية...' %}" required></textarea>{% endif %}
+            <div class="col-12 col-md-4">
+              <label class="form-label fw-bold">{% trans "ممثل الاستشاري" %}</label>
+              {% if termination_form %}{{ termination_form.consultant_representative }}{% else %}<input type="text" name="consultant_representative" class="form-control" required>{% endif %}
             </div>
-            <div class="col-12">
-              <label class="form-label fw-bold">{% trans "حالة مخزن المشروع وتشوينات الموقع بعد الحصر المشترك" %}</label>
-              {% if termination_form %}{{ termination_form.notes }}{% else %}<textarea name="notes" rows="2" class="form-control" placeholder="{% trans 'بيان المواد التي تم استلامها وإدخالها لمخزن المشروع...' %}"></textarea>{% endif %}
+            <div class="col-12 col-md-4">
+              <label class="form-label fw-bold">{% trans "ممثل المالك / الشركة" %}</label>
+              {% if termination_form %}{{ termination_form.employer_representative }}{% else %}<input type="text" name="employer_representative" class="form-control" required>{% endif %}
+            </div>
+            <div class="col-12 col-md-4">
+              <label class="form-label fw-bold">{% trans "ممثل المقاول" %}</label>
+              {% if termination_form %}{{ termination_form.contractor_representative }}{% else %}<input type="text" name="contractor_representative" class="form-control" required>{% endif %}
+            </div>
+            <div class="col-12 col-md-4">
+              <label class="form-label fw-bold">{% trans "قيمة الأعمال المنفذة فعلياً" %}</label>
+              {% if termination_form %}{{ termination_form.as_built_completed_value }}{% else %}<input type="number" step="0.01" name="as_built_completed_value" class="form-control" value="0.00" required>{% endif %}
+            </div>
+            <div class="col-12 col-md-4">
+              <label class="form-label fw-bold">{% trans "قيمة التشوينات غير المركبة" %}</label>
+              {% if termination_form %}{{ termination_form.uninstalled_materials_value }}{% else %}<input type="number" step="0.01" name="uninstalled_materials_value" class="form-control" value="0.00" required>{% endif %}
+            </div>
+            <div class="col-12 col-md-4">
+              <label class="form-label fw-bold">{% trans "تكاليف العيوب والإصلاحات" %}</label>
+              {% if termination_form %}{{ termination_form.snag_and_remedial_costs }}{% else %}<input type="number" step="0.01" name="snag_and_remedial_costs" class="form-control" value="0.00" required>{% endif %}
+            </div>
+            <div class="col-12 col-md-6">
+              <label class="form-label fw-bold">{% trans "رقم محضر الخبير القضائي (اختياري)" %}</label>
+              {% if termination_form %}{{ termination_form.court_expert_minutes_number }}{% else %}<input type="text" name="court_expert_minutes_number" class="form-control">{% endif %}
+            </div>
+            <div class="col-12 col-md-6 d-flex align-items-end">
+              <div class="form-check mb-2">
+                {% if termination_form %}{{ termination_form.site_vacated_and_handed_over }}{% else %}<input type="checkbox" name="site_vacated_and_handed_over" class="form-check-input" id="siteVacatedCheck">{% endif %}
+                <label class="form-check-label fw-bold" for="id_site_vacated_and_handed_over">{% trans "تم إخلاء الموقع واستلامه بالكامل" %}</label>
+              </div>
             </div>
           </div>
         </div>

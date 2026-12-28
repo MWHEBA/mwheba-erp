@@ -89,6 +89,8 @@ class UnitListView(LoginRequiredMixin, SmartPermissionRequiredMixin, View):
             })
 
         context = {
+            'title': _('الوحدات العقارية'),
+            'icon': 'fas fa-door-open',
             'page_obj': page_obj,
             'units': page_obj.object_list,
             'projects': RealEstateProject.objects.filter(is_archived=False),
@@ -147,6 +149,8 @@ class UnitDetailView(LoginRequiredMixin, SmartPermissionRequiredMixin, View):
             })
 
         context = {
+            'title': f"{_('تفاصيل الوحدة')} — {unit.unit_code}",
+            'icon': 'fas fa-door-open',
             'unit': unit,
             'active_contract': active_contract,
             'bookings': bookings,
@@ -177,6 +181,8 @@ class UnitCreateView(LoginRequiredMixin, SmartPermissionRequiredMixin, View):
         ]
 
         context = {
+            'title': _('إضافة وحدة عقارية جديدة'),
+            'icon': 'fas fa-plus-circle',
             'projects': projects,
             'blocks': blocks,
             'floors': floors,
@@ -276,6 +282,8 @@ class UnitUpdateView(LoginRequiredMixin, SmartPermissionRequiredMixin, View):
         ]
 
         context = {
+            'title': f"{_('تعديل الوحدة')} — {unit.unit_code}",
+            'icon': 'fas fa-edit',
             'unit': unit,
             'projects': projects,
             'blocks': blocks,

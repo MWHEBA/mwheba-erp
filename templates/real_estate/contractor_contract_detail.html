@@ -140,7 +140,7 @@
                   <td><span class="badge bg-light text-dark">{{ item.unit }}</span></td>
                   <td class="text-end fw-bold">{{ item.contracted_quantity|floatformat:3 }}</td>
                   <td class="text-end">{{ item.unit_rate|floatformat:2|intcomma }}</td>
-                  <td class="text-end fw-bold text-success">{{ item.total_amount|floatformat:2|intcomma }}</td>
+                  <td class="text-end fw-bold text-success">{{ item.total_budget_amount|floatformat:2|intcomma }}</td>
                 </tr>
                 {% empty %}
                 <tr>

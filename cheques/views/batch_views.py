@@ -73,7 +73,7 @@ class ChequeBatchDepositListView(LoginRequiredMixin, PermissionRequiredMixin, Vi
         context = {
             'page_title': _('حافظات إيداع الشيكات بالبنوك'),
             'page_subtitle': _('إدارة ومتابعة حافظات تسليم الشيكات المجمعة للبنوك برسم التحصيل'),
-            'page_icon': 'fa-layer-group',
+            'page_icon': 'fas fa-layer-group',
             'breadcrumb_items': breadcrumb_items,
             'header_buttons': header_buttons,
             'batches': page_obj,
@@ -128,7 +128,7 @@ class ChequeBatchDepositCreateView(LoginRequiredMixin, PermissionRequiredMixin, 
         context = {
             'page_title': _('إنشاء حافظة إيداع شيكات بنكية'),
             'page_subtitle': _('تجميع عدة شيكات من المحفظة وتسليمها للبنك بمستند إيداع موحد'),
-            'page_icon': 'fa-plus-circle',
+            'page_icon': 'fas fa-plus-circle',
             'breadcrumb_items': breadcrumb_items,
             'form': form,
         }
@@ -160,7 +160,7 @@ class ChequeBatchDepositDetailView(LoginRequiredMixin, PermissionRequiredMixin, 
         context = {
             'page_title': f"{_('حافظة إيداع رقم')} {batch.batch_number}",
             'page_subtitle': f"{_('البنك')}: {batch.bank_account.name} - {_('تاريخ الإيداع')}: {batch.deposit_date}",
-            'page_icon': 'fa-receipt',
+            'page_icon': 'fas fa-receipt',
             'breadcrumb_items': breadcrumb_items,
             'batch': batch,
             'cheques': batch.cheques.all(),

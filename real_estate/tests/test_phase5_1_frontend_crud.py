@@ -64,7 +64,7 @@ def phase5_1_setup(db):
         defaults={'name': 'WIP Construction Project Cost', 'account_type': asset_type, 'is_leaf': True, 'is_active': True}
     )
     retention_acc, _ = ChartOfAccounts.objects.get_or_create(
-        code="21310",
+        code="21250",
         defaults={'name': 'Contractor Retentions Payable', 'account_type': liability_type, 'is_leaf': True, 'is_active': True}
     )
     payable_acc, _ = ChartOfAccounts.objects.get_or_create(
@@ -76,7 +76,7 @@ def phase5_1_setup(db):
         defaults={'name': 'Withholding Tax Payable', 'account_type': liability_type, 'is_leaf': True, 'is_active': True}
     )
     adv_acc, _ = ChartOfAccounts.objects.get_or_create(
-        code="11350",
+        code="11460",
         defaults={'name': 'Contractor Advance Payments', 'account_type': asset_type, 'is_leaf': True, 'is_active': True}
     )
     cash_acc, _ = ChartOfAccounts.objects.get_or_create(

@@ -183,6 +183,7 @@ class Command(BaseCommand):
             ("11420", "مصروفات مدفوعة مقدماً", "11", "ASSET", 3, True, False, False),
             ("11430", "إيرادات مستحقة", "11", "ASSET", 3, True, False, False),
             ("11440", "تأمينات مستردة لدى الغير", "11", "ASSET", 3, True, False, False),
+            ("11460", "دفعات مقدمة لمقاولي الباطن", "11", "ASSET", 3, True, False, False),
             ("11510", "ضريبة القيمة المضافة - مدخلات (مشتريات)", "11", "ASSET", 3, True, False, False),
             ("11520", "ضرائب مخصومة ومحجوزة لدى الغير", "11", "ASSET", 3, True, False, False),
             ("121", "تكلفة الأصول الثابتة", "12", "ASSET", 3, False, False, False),
@@ -191,6 +192,10 @@ class Command(BaseCommand):
             ("21210", "بضاعة غير مفوترة (GRNI)", "21", "LIABILITY", 3, True, False, False),
             ("21220", "مصروفات مستحقة", "21", "LIABILITY", 3, True, False, False),
             ("21230", "مستحقات عهد الموظفين", "21", "LIABILITY", 3, True, False, False),
+            ("21250", "محجوز ضمان أعمال مقاولي الباطن", "21", "LIABILITY", 3, True, False, False),
+            ("21260", "مستحقات ملاك الأراضي والشركاء العقاريين", "21", "LIABILITY", 3, True, False, False),
+            ("21318", "أمانات أعمال غير معتمدة استشارياً (RFI)", "21", "LIABILITY", 3, True, False, False),
+            ("21355", "أمانات حجوزات قضائية وتنفيذية", "21", "LIABILITY", 3, True, False, False),
             ("21310", "ضريبة القيمة المضافة - مخرجات (مبيعات)", "21", "LIABILITY", 3, True, False, False),
             ("21320", "ضريبة كسب العمل", "21", "LIABILITY", 3, True, False, False),
             ("21325", "ضريبة الجدول 5% كود T2 - تشطيبات", "21", "LIABILITY", 3, True, False, False),
@@ -247,6 +252,7 @@ class Command(BaseCommand):
             ("11160", "الحسابات الجارية بالبنوك - محلي", "111", "ASSET", 4, False, False, False),
             ("11160001", "الحساب البنكي الرئيسي (جاري محلي)", "11160", "ASSET", 5, True, False, True),
             ("11170", "الحسابات الجارية بالبنوك - أجنبي", "111", "ASSET", 4, False, False, False),
+            ("11172", "نقدية وبنوك مقيدة - صندوق الصيانة (Escrow)", "111", "ASSET", 4, True, False, True),
             ("11175", "حساب الضمان المصرفي للتشطيبات", "111", "ASSET", 4, True, False, True),
             ("11180", "ودائع نقدية قصيرة الأجل وتحت الطلب", "111", "ASSET", 4, True, False, False),
             ("11150", "نقدية بالطريق وتحويلات وسيطة", "111", "ASSET", 4, True, False, False),
@@ -254,6 +260,7 @@ class Command(BaseCommand):
             ("11210", "العملاء", "112", "ASSET", 4, False, False, False),
             ("11220", "أوراق القبض (كمبيالات وشيكات آجلة)", "112", "ASSET", 4, True, False, False),
             ("11230", "حسابات وسلف الموظفين والعهد", "112", "ASSET", 4, True, False, False),
+            ("11240", "ذمم ومستحقات صيانة الملاك", "112", "ASSET", 4, True, False, False),
             ("11245", "عملاء تشطيبات وتعديلات وحدات", "112", "ASSET", 4, True, False, False),
             ("11290", "مخصص الخسائر الائتمانية المتوقعة للعملاء", "112", "ASSET", 4, True, False, False),
             ("11310", "مخزون البضائع التامة والمنتجات الجاهزة", "113", "ASSET", 4, True, False, False),
@@ -268,12 +275,16 @@ class Command(BaseCommand):
             ("12140", "السيارات ووسائل النقل", "121", "ASSET", 4, True, False, False),
             ("12150", "الأثاث والمعدات المكتبية", "121", "ASSET", 4, True, False, False),
             ("12160", "أجهزة الحاسب والشبكات", "121", "ASSET", 4, True, False, False),
+            ("12390", "أصول البنية التحتية المشتركة للمشروعات", "12", "ASSET", 3, True, False, False),
+            ("21520", "أمانات والتزامات صندوق الصيانة (Escrow)", "21", "LIABILITY", 3, True, False, False),
+            ("42202", "إيرادات رسوم التنازل ونقل الملكية العقارية", "42", "REVENUE", 3, True, False, False),
             ("12220", "مجمع إهلاك المباني", "122", "ASSET", 4, True, False, False),
             ("12230", "مجمع إهلاك الآلات والمعدات", "122", "ASSET", 4, True, False, False),
             ("12240", "مجمع إهلاك السيارات", "122", "ASSET", 4, True, False, False),
             ("12250", "مجمع إهلاك الأثاث والمعدات", "122", "ASSET", 4, True, False, False),
             ("12260", "مجمع إهلاك أجهزة الحاسب", "122", "ASSET", 4, True, False, False),
             ("21110", "الموردون", "211", "LIABILITY", 4, False, False, False),
+            ("21115", "مستحقات مقاولي الباطن المعيّنين", "211", "LIABILITY", 4, True, False, False),
             ("21120", "أوراق الدفع (شيكات وكمبيالات صادرة)", "211", "LIABILITY", 4, True, False, False),
             ("21103", "دفعات مقدمة من العملاء - تشطيبات", "211", "LIABILITY", 4, True, False, False),
             ("31210", "جاري الشريك 1", "312", "EQUITY", 4, True, False, False),
@@ -696,6 +707,20 @@ class Command(BaseCommand):
             ("real_estate_finishing_table_tax_payable", "21325", "مصلحة الضرائب - ضريبة الجدول 5% كود T2"),
             ("real_estate_finishing_advance_liability", "21103", "دفعات مقدمة من العملاء - تشطيبات"),
             ("real_estate_finishing_escrow_bank", "11175", "حساب الضمان المصرفي للتشطيبات"),
+
+            # القطاع العقاري - المرافق والبنية التحتية والتنازلات
+            ("real_estate_maintenance_levy_receivable", "11240", "ذمم ومستحقات صيانة الملاك"),
+            ("real_estate_infrastructure_asset", "12390", "أصول البنية التحتية المشتركة للمشروعات"),
+            ("real_estate_maintenance_escrow_liability", "21520", "أمانات والتزامات صندوق الصيانة (Escrow)"),
+            ("real_estate_transfer_fee_income", "42202", "إيرادات رسوم التنازل ونقل الملكية العقارية"),
+            ("real_estate_contractor_retentions_payable", "21250", "محجوز ضمان أعمال مقاولي الباطن"),
+            ("real_estate_contractor_advance", "11460", "دفعات مقدمة لمقاولي الباطن"),
+            ("real_estate_landowner_payable", "21260", "مستحقات ملاك الأراضي والشركاء العقاريين"),
+            ("real_estate_restricted_cash", "11172", "نقدية وبنوك مقيدة - صندوق الصيانة (Escrow)"),
+            ("real_estate_nominated_subcontractor_payable", "21115", "مستحقات مقاولي الباطن المعيّنين"),
+            ("real_estate_judicial_garnishment_escrow", "21355", "أمانات حجوزات قضائية وتنفيذية"),
+            ("real_estate_unverified_work_hold", "21318", "أمانات أعمال غير معتمدة استشارياً (RFI)"),
+            ("real_estate_tripartite_supplier_lien_payable", "21250", "أمانات وحجوزات اتفاقات السداد الثلاثية لموردي الخامات"),
         ]
 
         seeded_count = 0
@@ -710,7 +735,12 @@ class Command(BaseCommand):
                         "is_active": True,
                     }
                 )
-                if not created and force:
+                if not created and role_obj.account_id != acc.id and (force or role_name in (
+                    "real_estate_contractor_retentions_payable",
+                    "real_estate_contractor_advance",
+                    "real_estate_landowner_payable",
+                    "real_estate_restricted_cash",
+                )):
                     role_obj.account = acc
                     role_obj.description = desc
                     role_obj.is_active = True

@@ -40,7 +40,7 @@ class CheckbookListView(LoginRequiredMixin, PermissionRequiredMixin, View):
         context = {
             'page_title': _('دفاتر الشيكات البنكية'),
             'page_subtitle': _('حصر دفاتر الشيكات المستلمة من البنوك وأرصدة الأوراق التسلسلية المتبقية'),
-            'page_icon': 'fa-book',
+            'page_icon': 'fas fa-book',
             'breadcrumb_items': breadcrumb_items,
             'header_buttons': header_buttons,
             'checkbooks': checkbooks,
@@ -77,7 +77,7 @@ class CheckbookCreateView(LoginRequiredMixin, PermissionRequiredMixin, View):
         context = {
             'page_title': _('تسجيل دفتر شيكات جديد'),
             'page_subtitle': _('إدخال بيانات الدفتر البنكي المستلم وتحديد نطاق الأرقام التسلسلية'),
-            'page_icon': 'fa-plus-circle',
+            'page_icon': 'fas fa-plus-circle',
             'breadcrumb_items': breadcrumb_items,
             'form': form,
         }
@@ -113,7 +113,7 @@ class CheckbookDetailView(LoginRequiredMixin, PermissionRequiredMixin, View):
         context = {
             'page_title': f"{_('دفتر شيكات')}: {checkbook.name}",
             'page_subtitle': f"{_('الحساب البنكي')}: {checkbook.bank_account.name} - {_('النطاق')}: {checkbook.serial_from} ⬅️ {checkbook.serial_to}",
-            'page_icon': 'fa-book-open',
+            'page_icon': 'fas fa-book-open',
             'breadcrumb_items': breadcrumb_items,
             'checkbook': checkbook,
             'leaves': leaves,
@@ -171,7 +171,7 @@ class CheckbookRuinedLeafView(LoginRequiredMixin, PermissionRequiredMixin, View)
         context = {
             'page_title': f"{_('استبدال الورقة التالفة رقم')} {leaf.serial_number}",
             'page_subtitle': _('إثبات إتلاف الورقة وتخصيص ورقة بديلة لنفس الشيك مع التوثيق بالصورة والسبب'),
-            'page_icon': 'fa-file-excel',
+            'page_icon': 'fas fa-file-excel',
             'breadcrumb_items': breadcrumb_items,
             'leaf': leaf,
             'form': form,

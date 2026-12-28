@@ -42,6 +42,9 @@ class ProjectPricingView(LoginRequiredMixin, SmartPermissionRequiredMixin, View)
         ]
 
         context = {
+            'title': _('مصفوفة التسعير الآلي'),
+            'subtitle': project.name,
+            'icon': 'fas fa-tags',
             'project': project,
             'config': config,
             'total_units_count': total_units_count,

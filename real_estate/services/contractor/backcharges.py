@@ -61,8 +61,8 @@ class ContractorBackchargeMixin(ContractorBaseMixin):
     @transaction.atomic
     def liquidate_backcharge_against_retention(cls, backcharge_id: int, user=None) -> JournalEntry:
         """
-        تسييل خصم بيني أو تكلفة إصلاح عيب مباشرة من حساب تأمين حسن التنفيذ للمقاول (21310)
-        Dr: Contractor Retentions Payable (21310)
+        تسييل خصم بيني أو تكلفة إصلاح عيب مباشرة من حساب تأمين حسن التنفيذ للمقاول (21250)
+        Dr: Contractor Retentions Payable (21250)
         Cr: Backcharges Recovery / Defect Rectification Income (42201)
         """
         from real_estate.models import ContractorBackcharge, UnitSnagItem
@@ -89,7 +89,7 @@ class ContractorBackchargeMixin(ContractorBaseMixin):
         currency_str = getattr(contract.currency if contract else None, 'code', 'EGP')
         proj_code = contract.project.code if (contract and contract.project) else None
 
-        retention_account = cls.get_or_resolve_account(AccountRoleNames.REAL_ESTATE_CONTRACTOR_RETENTIONS_PAYABLE.value, fallback_code="21310")
+        retention_account = cls.get_or_resolve_account(AccountRoleNames.REAL_ESTATE_CONTRACTOR_RETENTIONS_PAYABLE.value, fallback_code="21250")
         recovery_account = cls.get_or_resolve_account("backcharges_recovery", fallback_code="42201")
 
         amount = backcharge.amount

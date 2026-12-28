@@ -177,7 +177,7 @@
         {% endif %}
         <tr class="border-top">
           <td class="h5 fw-bold text-dark pt-2">{% trans "الصافي المستحق للصرف للمقاول" %}</td>
-          <td class="h5 fw-bold text-success text-end pt-2">{{ cert.net_payable_amount|floatformat:2|intcomma }} {{ cert.currency.symbol }}</td>
+          <td class="h5 fw-bold text-success text-end pt-2">{{ cert.net_amount|floatformat:2|intcomma }} {{ cert.currency.symbol }}</td>
         </tr>
       </tbody>
     </table>

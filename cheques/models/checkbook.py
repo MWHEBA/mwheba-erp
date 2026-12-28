@@ -36,6 +36,9 @@ class Checkbook(models.Model):
         verbose_name = _('دفتر شيكات')
         verbose_name_plural = _('دفاتر الشيكات')
         ordering = ['-created_at']
+        permissions = [
+            ('manage_checkbooks', _('إدارة دفاتر الشيكات')),
+        ]
         constraints = [
             models.CheckConstraint(
                 check=models.Q(serial_to__gte=models.F('serial_from')),

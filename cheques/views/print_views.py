@@ -95,7 +95,7 @@ class BankChequeLayoutListView(LoginRequiredMixin, PermissionRequiredMixin, View
         context = {
             'page_title': _('قوالب معايرة طباعة الشيكات'),
             'page_subtitle': _('ضبط إحداثيات ومسافات الطباعة بالمليمتر لدفاتر شيكات البنوك المختلفة'),
-            'page_icon': 'fa-ruler-combined',
+            'page_icon': 'fas fa-ruler-combined',
             'breadcrumb_items': breadcrumb_items,
             'header_buttons': header_buttons,
             'layouts': layouts,
@@ -132,7 +132,7 @@ class BankChequeLayoutCreateView(LoginRequiredMixin, PermissionRequiredMixin, Vi
         context = {
             'page_title': _('إضافة قالب طباعة بنكي جديد'),
             'page_subtitle': _('تحديد أبعاد ومسافات حقول التاريخ والمستفيد والمبلغ والتفقيط بالمليمتر'),
-            'page_icon': 'fa-plus-circle',
+            'page_icon': 'fas fa-plus-circle',
             'breadcrumb_items': breadcrumb_items,
             'form': form,
         }
@@ -170,7 +170,7 @@ class BankChequeLayoutUpdateView(LoginRequiredMixin, PermissionRequiredMixin, Vi
         context = {
             'page_title': f"{_('تعديل قالب')}: {layout.name}",
             'page_subtitle': _('معايرة الأبعاد بالمليمتر لشيكات هذا الحساب البنكي'),
-            'page_icon': 'fa-edit',
+            'page_icon': 'fas fa-edit',
             'breadcrumb_items': breadcrumb_items,
             'form': form,
             'layout': layout,

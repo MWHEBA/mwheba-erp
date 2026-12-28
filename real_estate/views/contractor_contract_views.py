@@ -16,8 +16,10 @@ from django.core.paginator import Paginator
 from django.contrib import messages
 from django.db.models import Q, Sum, Count
 from django.db import transaction
+from django.utils import timezone
 
 from users.mixins import SmartPermissionRequiredMixin
+from real_estate.views.validation_helpers import format_validation_error
 from real_estate.models import (
     ContractorContract,
     ContractorContractItem,
@@ -93,6 +95,7 @@ class ContractorContractListView(LoginRequiredMixin, SmartPermissionRequiredMixi
         total_contracts = qs.count()
         total_contract_value = qs.aggregate(s=Sum('revised_contract_value'))['s'] or Decimal('0.00')
         total_advance_paid = qs.aggregate(s=Sum('advance_payment_disbursed'))['s'] or Decimal('0.00')
+        total_certified_work = qs.aggregate(s=Sum('total_certified_work'))['s'] or Decimal('0.00')
         total_retention_held = qs.aggregate(s=Sum('total_retention_retained'))['s'] or Decimal('0.00')
 
         # استجابة AJAX للبحث الديناميكي والترقيم (Rule 6)
@@ -113,6 +116,8 @@ class ContractorContractListView(LoginRequiredMixin, SmartPermissionRequiredMixi
                     'total_contracts': total_contracts,
                     'total_contract_value': total_contract_value,
                     'total_advance_paid': total_advance_paid,
+                    'total_advance_disbursed': total_advance_paid,
+                    'total_certified_work': total_certified_work,
                     'total_retention_held': total_retention_held,
                 },
                 request=request
@@ -134,12 +139,14 @@ class ContractorContractListView(LoginRequiredMixin, SmartPermissionRequiredMixi
         if request.user.has_perm('real_estate.add_contractorcontract') or request.user.is_superuser:
             header_buttons.append({
                 'url': reverse('real_estate:contractor_contract_create'),
-                'label': _('عقد مقاولة جديد'),
+                'text': _('عقد مقاولة جديد'),
                 'icon': 'fa-plus',
                 'class': 'btn-primary'
             })
 
         context = {
+            'title': _('عقود مقاولي الباطن الإنشائية'),
+            'icon': 'fas fa-file-contract',
             'page_obj': page_obj,
             'contracts': page_obj.object_list,
             'projects': RealEstateProject.objects.filter(is_archived=False).order_by('name'),
@@ -154,6 +161,8 @@ class ContractorContractListView(LoginRequiredMixin, SmartPermissionRequiredMixi
             'total_contracts': total_contracts,
             'total_contract_value': total_contract_value,
             'total_advance_paid': total_advance_paid,
+            'total_advance_disbursed': total_advance_paid,
+            'total_certified_work': total_certified_work,
             'total_retention_held': total_retention_held,
             'breadcrumb_items': breadcrumb_items,
             'header_buttons': header_buttons,
@@ -198,7 +207,7 @@ class ContractorContractDetailView(LoginRequiredMixin, SmartPermissionRequiredMi
             if request.user.has_perm('real_estate.change_contractorcontract') or request.user.is_superuser:
                 header_buttons.append({
                     'url': reverse('real_estate:contractor_contract_update', kwargs={'pk': contract.pk}),
-                    'label': _('تعديل العقد'),
+                    'text': _('تعديل العقد'),
                     'icon': 'fa-edit',
                     'class': 'btn-outline-primary'
                 })
@@ -207,12 +216,14 @@ class ContractorContractDetailView(LoginRequiredMixin, SmartPermissionRequiredMi
             if request.user.has_perm('real_estate.add_contractorprogresscertificate') or request.user.is_superuser:
                 header_buttons.append({
                     'url': f"{reverse('real_estate:contractor_create')}?contract={contract.pk}",
-                    'label': _('إصدار مستخلص'),
+                    'text': _('إصدار مستخلص'),
                     'icon': 'fa-plus',
                     'class': 'btn-success'
                 })
 
         context = {
+            'title': f"{contract.contract_number} — {contract.title}",
+            'icon': 'fas fa-file-contract',
             'contract': contract,
             'items': items,
             'variation_orders': variation_orders,
@@ -226,7 +237,11 @@ class ContractorContractDetailView(LoginRequiredMixin, SmartPermissionRequiredMi
             'header_buttons': header_buttons,
             'active_menu': 're_engineering',
             'active_submenu': 'contractor_contracts',
-            'advance_form': AdvancePaymentDisbursementForm(initial={'amount': (contract.revised_contract_value * (contract.advance_payment_rate / Decimal('100.00'))).quantize(Decimal('0.01'))}),
+            'advance_form': AdvancePaymentDisbursementForm(initial={
+                'amount': (contract.revised_contract_value * (contract.advance_payment_rate / Decimal('100.00'))).quantize(Decimal('0.01')),
+                'escrow_account_code': '11172',
+                'payment_date': timezone.localdate(),
+            }),
             'vo_form': ContractVariationOrderForm(),
             'termination_form': JointTerminationSurveyForm(initial={'protocol_reference': f"TERM-{contract.contract_number}"}),
         }
@@ -251,6 +266,8 @@ class ContractorContractCreateView(LoginRequiredMixin, SmartPermissionRequiredMi
         ]
 
         context = {
+            'title': _('إنشاء عقد مقاول باطن جديد'),
+            'icon': 'fas fa-file-contract',
             'form': form,
             'formset': formset,
             'breadcrumb_items': breadcrumb_items,
@@ -295,6 +312,8 @@ class ContractorContractCreateView(LoginRequiredMixin, SmartPermissionRequiredMi
             {'title': _('إنشاء عقد جديد'), 'active': True}
         ]
         context = {
+            'title': _('إنشاء عقد مقاول باطن جديد'),
+            'icon': 'fas fa-file-contract',
             'form': form,
             'formset': formset,
             'breadcrumb_items': breadcrumb_items,
@@ -329,6 +348,8 @@ class ContractorContractUpdateView(LoginRequiredMixin, SmartPermissionRequiredMi
         ]
 
         context = {
+            'title': _('تعديل عقد مقاول الباطن'),
+            'icon': 'fas fa-file-contract',
             'contract': contract,
             'form': form,
             'formset': formset,
@@ -370,6 +391,8 @@ class ContractorContractUpdateView(LoginRequiredMixin, SmartPermissionRequiredMi
             {'title': _('تعديل العقد'), 'active': True}
         ]
         context = {
+            'title': _('تعديل عقد مقاول الباطن'),
+            'icon': 'fas fa-file-contract',
             'contract': contract,
             'form': form,
             'formset': formset,
@@ -409,10 +432,11 @@ class ContractorContractDisburseAdvanceView(LoginRequiredMixin, SmartPermissionR
                     return JsonResponse({'success': True, 'message': msg})
                 messages.success(request, msg)
             except Exception as e:
-                logger.error(f"Error disbursing advance payment for contract {contract.contract_number}: {e}", exc_info=True)
+                err_msg = format_validation_error(e)
+                logger.error(f"Error disbursing advance payment for contract {contract.contract_number}: {err_msg}", exc_info=True)
                 if request.headers.get('X-Requested-With') == 'XMLHttpRequest':
-                    return JsonResponse({'success': False, 'message': str(e)}, status=400)
-                messages.error(request, str(e))
+                    return JsonResponse({'success': False, 'message': err_msg}, status=400)
+                messages.error(request, err_msg)
         else:
             err_msg = _("بيانات صرف الدفعة المقدمة غير مكتملة.")
             if request.headers.get('X-Requested-With') == 'XMLHttpRequest':
@@ -452,10 +476,11 @@ class ContractorContractVariationOrderCreateView(LoginRequiredMixin, SmartPermis
                     return JsonResponse({'success': True, 'message': msg})
                 messages.success(request, msg)
             except Exception as e:
-                logger.error(f"Error creating variation order for contract {contract.contract_number}: {e}", exc_info=True)
+                err_msg = format_validation_error(e)
+                logger.error(f"Error creating variation order for contract {contract.contract_number}: {err_msg}", exc_info=True)
                 if request.headers.get('X-Requested-With') == 'XMLHttpRequest':
-                    return JsonResponse({'success': False, 'message': str(e)}, status=400)
-                messages.error(request, str(e))
+                    return JsonResponse({'success': False, 'message': err_msg}, status=400)
+                messages.error(request, err_msg)
         else:
             err_msg = _("يرجى مراجعة بيانات أمر التغيير المدخلة.")
             if request.headers.get('X-Requested-With') == 'XMLHttpRequest':
@@ -488,10 +513,11 @@ class ContractorContractTerminateView(LoginRequiredMixin, SmartPermissionRequire
                     return JsonResponse({'success': True, 'message': msg})
                 messages.success(request, msg)
             except Exception as e:
-                logger.error(f"Error terminating contract {contract.contract_number}: {e}", exc_info=True)
+                err_msg = format_validation_error(e)
+                logger.error(f"Error terminating contract {contract.contract_number}: {err_msg}", exc_info=True)
                 if request.headers.get('X-Requested-With') == 'XMLHttpRequest':
-                    return JsonResponse({'success': False, 'message': str(e)}, status=400)
-                messages.error(request, str(e))
+                    return JsonResponse({'success': False, 'message': err_msg}, status=400)
+                messages.error(request, err_msg)
         else:
             err_msg = _("يرجى استيفاء بيانات محضر الفسخ والحصر المشترك.")
             if request.headers.get('X-Requested-With') == 'XMLHttpRequest':

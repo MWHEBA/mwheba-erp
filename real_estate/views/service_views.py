@@ -107,6 +107,8 @@ class HandoverReceiptListView(LoginRequiredMixin, SmartPermissionRequiredMixin, 
         projects = RealEstateProject.objects.filter(is_archived=False).order_by('name')
 
         context = {
+            'title': _('محاضر تسليم الوحدات'),
+            'icon': 'fas fa-key',
             'page_obj': page_obj,
             'receipts': page_obj.object_list,
             'projects': projects,
@@ -226,7 +228,12 @@ class HandoverReceiptCreateView(LoginRequiredMixin, SmartPermissionRequiredMixin
             messages.success(request, _(f'تم إنشاء محضر التسليم {receipt.receipt_number} بنجاح.'))
             return redirect('real_estate:handover_detail', pk=receipt.pk)
         except ValidationError as e:
-            error_msg = e.message if hasattr(e, 'message') else str(e)
+            if hasattr(e, 'messages'):
+                error_msg = ' '.join(str(m) for m in e.messages)
+            elif hasattr(e, 'message'):
+                error_msg = e.message
+            else:
+                error_msg = str(e)
             messages.error(request, error_msg)
             contracts = PropertyContract.objects.filter(
                 status__in=[
@@ -288,6 +295,8 @@ class HandoverReceiptUpdateView(LoginRequiredMixin, SmartPermissionRequiredMixin
         ]
 
         context = {
+            'title': f"{_('تعديل محضر تسليم')} {receipt.receipt_number}",
+            'icon': 'fas fa-key',
             'receipt': receipt,
             'site_engineers': site_engineers,
             'legal_notices': legal_notices,
@@ -373,6 +382,8 @@ class HandoverReceiptDetailView(LoginRequiredMixin, SmartPermissionRequiredMixin
         ]
 
         context = {
+            'title': f"{_('محضر تسليم')} {receipt.receipt_number}",
+            'icon': 'fas fa-key',
             'receipt': receipt,
             'readiness': readiness,
             'breadcrumb_items': breadcrumb_items,
@@ -414,7 +425,12 @@ class HandoverReceiptExecuteView(LoginRequiredMixin, SmartPermissionRequiredMixi
                     _(f'تم تنفيذ واعتماد التسليم الحُكمي بقوة العقد والإنذار الرسمي للوحدة {receipt.unit.unit_code} بنجاح.')
                 )
         except ValidationError as e:
-            error_msg = e.message if hasattr(e, 'message') else str(e)
+            if hasattr(e, 'messages'):
+                error_msg = ' '.join(str(m) for m in e.messages)
+            elif hasattr(e, 'message'):
+                error_msg = e.message
+            else:
+                error_msg = str(e)
             messages.error(request, error_msg)
         except Exception as e:
             messages.error(request, str(e))
@@ -528,6 +544,8 @@ class WarrantyTicketListView(LoginRequiredMixin, SmartPermissionRequiredMixin, V
         projects = RealEstateProject.objects.filter(is_archived=False).order_by('name')
 
         context = {
+            'title': _('تذاكر الضمان وخدمة ما بعد البيع'),
+            'icon': 'fas fa-shield-alt',
             'page_obj': page_obj,
             'tickets': page_obj.object_list,
             'projects': projects,
@@ -631,7 +649,12 @@ class WarrantyTicketCreateView(LoginRequiredMixin, SmartPermissionRequiredMixin,
             messages.success(request, _(f'تم تسجيل بلاغ الضمان {ticket.ticket_number} بنجاح.'))
             return redirect('real_estate:warranty_detail', pk=ticket.pk)
         except ValidationError as e:
-            error_msg = e.message if hasattr(e, 'message') else str(e)
+            if hasattr(e, 'messages'):
+                error_msg = ' '.join(str(m) for m in e.messages)
+            elif hasattr(e, 'message'):
+                error_msg = e.message
+            else:
+                error_msg = str(e)
             messages.error(request, error_msg)
             delivered_units = PropertyUnit.objects.filter(
                 status__in=[
@@ -713,6 +736,8 @@ class WarrantyTicketDetailView(LoginRequiredMixin, SmartPermissionRequiredMixin,
         ]
 
         context = {
+            'title': f"{_('تذكرة ضمان')} {ticket.ticket_number}",
+            'icon': 'fas fa-shield-alt',
             'ticket': ticket,
             'contractor_retention_balance': contractor_retention_balance,
             'last_handover': last_handover,
@@ -757,7 +782,12 @@ class WarrantyTicketAssignView(LoginRequiredMixin, SmartPermissionRequiredMixin,
             )
             messages.success(request, _(f'تم إسناد التذكرة للمقاول {contractor.name} وإخطاره بمهلة SLA قدرها {sla_days} يوم.'))
         except ValidationError as e:
-            error_msg = e.message if hasattr(e, 'message') else str(e)
+            if hasattr(e, 'messages'):
+                error_msg = ' '.join(str(m) for m in e.messages)
+            elif hasattr(e, 'message'):
+                error_msg = e.message
+            else:
+                error_msg = str(e)
             messages.error(request, error_msg)
 
         return redirect('real_estate:warranty_detail', pk=ticket.pk)
@@ -781,7 +811,12 @@ class WarrantyTicketResolveView(LoginRequiredMixin, SmartPermissionRequiredMixin
             )
             messages.success(request, _(f'تم إغلاق التذكرة {ticket.ticket_number} بنجاح بعد إتمام إصلاح المقاول دون تحميل أي تكاليف.'))
         except ValidationError as e:
-            error_msg = e.message if hasattr(e, 'message') else str(e)
+            if hasattr(e, 'messages'):
+                error_msg = ' '.join(str(m) for m in e.messages)
+            elif hasattr(e, 'message'):
+                error_msg = e.message
+            else:
+                error_msg = str(e)
             messages.error(request, error_msg)
 
         return redirect('real_estate:warranty_detail', pk=ticket.pk)
@@ -827,7 +862,12 @@ class WarrantyTicketDebitRetentionView(LoginRequiredMixin, SmartPermissionRequir
                   f'{ticket.responsible_contractor.name} بنجاح وترحيل القيد المحاسبي.')
             )
         except ValidationError as e:
-            error_msg = e.message if hasattr(e, 'message') else str(e)
+            if hasattr(e, 'messages'):
+                error_msg = ' '.join(str(m) for m in e.messages)
+            elif hasattr(e, 'message'):
+                error_msg = e.message
+            else:
+                error_msg = str(e)
             messages.error(request, error_msg)
         except Exception as e:
             messages.error(request, str(e))

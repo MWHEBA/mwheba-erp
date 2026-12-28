@@ -16,7 +16,7 @@ from django.utils import timezone
 from django.db.models import Prefetch
 from django.contrib.auth import get_user_model
 from django.contrib.auth.mixins import LoginRequiredMixin
-from django.core.exceptions import PermissionDenied
+from django.core.exceptions import PermissionDenied, ValidationError
 
 from users.mixins import SmartPermissionRequiredMixin
 from real_estate.views.validation_helpers import parse_decimal_input
@@ -332,6 +332,11 @@ class ApiBookUnitView(LoginRequiredMixin, SmartPermissionRequiredMixin, View):
             })
         except PermissionDenied as p_err:
             return JsonResponse({'success': False, 'message': str(p_err)}, status=403)
+        except ValidationError as v_err:
+            # منع إرجاع HTTP 500 لأخطاء التحقق أو صلاحيات الخزينة وإرجاع رسالة نظيفة
+            msg = ' '.join(v_err.messages) if hasattr(v_err, 'messages') else str(v_err)
+            status_code = 403 if ('غير مصرح' in msg or 'صلاحية' in msg) else 400
+            return JsonResponse({'success': False, 'message': msg}, status=status_code)
         except ConcurrencyBookingConflictError as c_err:
             return JsonResponse({'success': False, 'message': str(c_err)}, status=409)
         except BookingValidationError as v_err:
@@ -399,6 +404,10 @@ class ApiCancelBookingView(LoginRequiredMixin, SmartPermissionRequiredMixin, Vie
             })
         except PermissionDenied as p_err:
             return JsonResponse({'success': False, 'message': str(p_err)}, status=403)
+        except ValidationError as v_err:
+            msg = ' '.join(v_err.messages) if hasattr(v_err, 'messages') else str(v_err)
+            status_code = 403 if ('غير مصرح' in msg or 'صلاحية' in msg) else 400
+            return JsonResponse({'success': False, 'message': msg}, status=status_code)
         except BookingValidationError as v_err:
             return JsonResponse({'success': False, 'message': str(v_err)}, status=400)
         except Exception as err:
@@ -468,6 +477,10 @@ class ApiRefundBookingView(LoginRequiredMixin, SmartPermissionRequiredMixin, Vie
             })
         except PermissionDenied as p_err:
             return JsonResponse({'success': False, 'message': str(p_err)}, status=403)
+        except ValidationError as v_err:
+            msg = ' '.join(v_err.messages) if hasattr(v_err, 'messages') else str(v_err)
+            status_code = 403 if ('غير مصرح' in msg or 'صلاحية' in msg) else 400
+            return JsonResponse({'success': False, 'message': msg}, status=status_code)
         except BookingValidationError as v_err:
             return JsonResponse({'success': False, 'message': str(v_err)}, status=400)
         except Exception as err:

@@ -98,7 +98,9 @@
           <td class="text-primary">{{ total_paid|floatformat:2|intcomma }}</td>
           <td class="text-danger">{{ remaining_balance|floatformat:2|intcomma }}</td>
           <td>
-            {% if is_cleared %}
+            {% if contract.status == 'TERMINATED' %}
+              <span class="badge bg-danger">عقد مفسوخ</span>
+            {% elif is_cleared %}
               <span class="badge bg-success">خالص الذمة</span>
             {% else %}
               <span class="badge bg-warning text-dark">قيد السداد</span>
@@ -131,7 +133,11 @@
           <td class="font-monospace">{{ item.due_date|date:"Y-m-d" }}</td>
           <td class="text-end font-monospace">{{ item.total_amount|floatformat:2|intcomma }}</td>
           <td class="text-end font-monospace text-success fw-bold">{{ item.paid_amount|floatformat:2|intcomma }}</td>
-          <td class="text-end font-monospace text-danger">{{ item.remaining_amount|floatformat:2|intcomma }}</td>
+          {% if item.cash_status == 'WAIVED' %}
+          <td class="text-end font-monospace text-muted">0.00</td>
+          {% else %}
+          <td class="text-end font-monospace text-danger">{{ item.remaining_balance|floatformat:2|intcomma }}</td>
+          {% endif %}
           <td class="text-center small">{{ item.get_cash_status_display }}</td>
         </tr>
         {% endfor %}

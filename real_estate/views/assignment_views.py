@@ -77,6 +77,8 @@ class ContractAssignmentListView(LoginRequiredMixin, SmartPermissionRequiredMixi
             })
 
         context = {
+            'title': _('التنازلات ونقل الملكية'),
+            'icon': 'fas fa-user-check',
             'page_obj': page_obj,
             'assignments': page_obj.object_list,
             'search_query': search_query,
@@ -112,6 +114,8 @@ class ContractAssignmentCreateView(LoginRequiredMixin, SmartPermissionRequiredMi
             {'title': _('ملحق تنازل جديد'), 'active': True},
         ]
         return {
+            'title': _('إنشاء ملحق تنازل ونقل ملكية'),
+            'icon': 'fas fa-user-check',
             'contracts': contracts,
             'customers': customers,
             'fee_payer_choices': ContractAssignmentEndorsement.FeePayer.choices,
@@ -211,6 +215,8 @@ class ContractAssignmentDetailView(LoginRequiredMixin, SmartPermissionRequiredMi
         ]
 
         context = {
+            'title': f"{_('ملحق تنازل')} — {endorsement.endorsement_number}",
+            'icon': 'fas fa-user-check',
             'endorsement': endorsement,
             'payment_accounts': payment_accounts,
             'can_approve': can_approve,
@@ -235,6 +241,8 @@ class ContractAssignmentApproveView(LoginRequiredMixin, SmartPermissionRequiredM
         except ValidationError as exc:
             error_msg = exc.messages[0] if exc.messages else str(exc)
             messages.error(request, error_msg)
+        except Exception as exc:
+            messages.error(request, _("تعذر تنفيذ وترحيل ملحق التنازل: %(err)s") % {'err': str(exc)})
         return redirect('real_estate:assignment_detail', pk=endorsement.pk)
 
 
@@ -268,6 +276,8 @@ class ContractAssignmentExecuteView(LoginRequiredMixin, SmartPermissionRequiredM
         except ValidationError as exc:
             error_msg = exc.messages[0] if exc.messages else str(exc)
             messages.error(request, error_msg)
+        except Exception as exc:
+            messages.error(request, _("تعذر تنفيذ وترحيل ملحق التنازل: %(err)s") % {'err': str(exc)})
 
         return redirect('real_estate:assignment_detail', pk=endorsement.pk)
 

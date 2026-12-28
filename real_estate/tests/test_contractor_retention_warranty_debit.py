@@ -56,7 +56,7 @@ def warranty_setup(db):
     )
 
     retention_acc, _ = ChartOfAccounts.objects.get_or_create(
-        code="21310",
+        code="21250",
         defaults={
             "name": "تأمينات مقاولي الباطن المحتجزة (Contractor Retentions Payable)",
             "account_type": liability_type,
@@ -326,8 +326,8 @@ class TestContractorRetentionWarrantyDebit:
         dr_line = [l for l in lines if l.debit > 0][0]
         cr_line = [l for l in lines if l.credit > 0][0]
 
-        # طرف مدين: تخفيض التزامات تأمينات المقاول المحتجزة 21310
-        assert dr_line.account.code == "21310"
+        # طرف مدين: تخفيض التزامات تأمينات المقاول المحتجزة 21250
+        assert dr_line.account.code == "21250"
         assert dr_line.account.account_type.category == "liability"
         assert dr_line.debit == repair_cost
 

@@ -185,6 +185,9 @@ class FinishingFinancialService:
         if order.accrual_journal_entry:
             return order.accrual_journal_entry, table_tax_amount
 
+        if total_customer_debit <= Decimal('0.00') or net_finishing_revenue <= Decimal('0.00'):
+            raise ValidationError(_("لا يمكن ترحيل قيد استحقاق لأمر تشطيب بقيمة إجمالية صفرية. يرجى إضافة بنود للمقايسة أولاً."))
+
         entry_date = timezone.now().date()
         acting_user = user or order.created_by
         period = get_or_create_open_period(entry_date, acting_user)
