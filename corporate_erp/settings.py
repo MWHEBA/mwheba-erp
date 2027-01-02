@@ -533,6 +533,19 @@ if REDIS_URL and not DEBUG:
     # Use Redis for session storage in production
     SESSION_ENGINE = "django.contrib.sessions.backends.cache"
     SESSION_CACHE_ALIAS = "default"
+elif not DEBUG:
+    # Production without Redis (e.g. cPanel/CloudLinux): Shared file-based cache across workers
+    CACHES = {
+        "default": {
+            "BACKEND": "django.core.cache.backends.filebased.FileBasedCache",
+            "LOCATION": str(BASE_DIR / "django_cache"),
+            "TIMEOUT": 300,
+            "KEY_PREFIX": f"erp_{env('CLIENT_NAME', default='mwheba')}",
+            "OPTIONS": {
+                "MAX_ENTRIES": 5000,
+            },
+        }
+    }
 else:
     # Development: Use local memory cache
     CACHES = {

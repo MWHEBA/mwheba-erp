@@ -112,6 +112,7 @@ system_reset.log
 # pytest
 pytest.ini
 .pytest_cache/
+django_cache/
 
 # Hypothesis (Property-Based Testing)
 .hypothesis/

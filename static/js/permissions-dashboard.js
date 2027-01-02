@@ -28,6 +28,13 @@ class PermissionsDashboard {
  return cookieValue;
  }
 
+ getCsrfToken() {
+ if (!this.csrfToken) {
+ this.csrfToken = $('[name=csrfmiddlewaretoken]').val() || this.getCookie('csrftoken') || '';
+ }
+ return this.csrfToken;
+ }
+
  init() {
  if (!this.csrfToken) {
  this.csrfToken = $('[name=csrfmiddlewaretoken]').val() || this.getCookie('csrftoken');

@@ -172,23 +172,32 @@ class BatchVoucherCreateView(LoginRequiredMixin, PermissionRequiredMixin, Create
     def get_initial(self):
         initial = super().get_initial()
         from product.models.stock_management import Warehouse
-        
+
+        managed_warehouses = DataScopingService.get_managed_warehouses(self.request.user)
+        available_warehouses = (
+            managed_warehouses
+            if managed_warehouses is not None
+            else Warehouse.objects.filter(is_active=True)
+        )
+
         warehouse_id = self.request.GET.get('warehouse')
         if warehouse_id:
             try:
-                initial['warehouse'] = Warehouse.objects.get(id=warehouse_id, is_active=True)
+                initial['warehouse'] = available_warehouses.get(id=warehouse_id, is_active=True)
             except (Warehouse.DoesNotExist, ValueError):
                 pass
-        
+
         if 'warehouse' not in initial or not initial['warehouse']:
             default_warehouse = (
-                Warehouse.objects.filter(is_active=True, name__icontains='رئيس').first()
-                or Warehouse.objects.filter(is_active=True).first()
+                available_warehouses.filter(name__icontains='رئيس').first()
+                or available_warehouses.first()
             )
             if default_warehouse:
                 initial['warehouse'] = default_warehouse
-        
-        initial['voucher_type'] = self.request.GET.get('voucher_type') or 'transfer'
+
+        available_warehouses_count = available_warehouses.count()
+        default_voucher_type = 'receipt' if available_warehouses_count <= 1 else 'transfer'
+        initial['voucher_type'] = self.request.GET.get('voucher_type') or default_voucher_type
         if self.request.GET.get('target_warehouse'):
             initial['target_warehouse'] = self.request.GET.get('target_warehouse')
         if self.request.GET.get('purpose_type'):

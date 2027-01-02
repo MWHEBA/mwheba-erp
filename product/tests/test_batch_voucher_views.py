@@ -410,3 +410,40 @@ class TestBatchVoucherViews:
         assert voucher is not None
         assert voucher.items.first().unit_cost == Decimal('12.35')
         assert voucher.total_value == Decimal('24.70')
+
+    def test_default_voucher_type_receipt_when_single_warehouse(self, client):
+        url = reverse('product:batch_voucher_create')
+
+        # Non-admin assigned only 1 warehouse despite 2 active in system -> default is receipt
+        self.w1.manager = self.user
+        self.w1.save(update_fields=['manager'])
+        client.login(username='voucher_user', password='password123')
+        resp_scoped = client.get(url)
+        assert resp_scoped.status_code == 200
+        assert resp_scoped.context['form'].initial['voucher_type'] == 'receipt'
+        assert resp_scoped.context['form'].initial['warehouse'] == self.w1
+        assert '<option value="receipt" selected>'.encode('utf-8') in resp_scoped.content
+
+        # Explicit GET param is still respected
+        resp_explicit = client.get(f'{url}?voucher_type=issue')
+        assert resp_explicit.status_code == 200
+        assert resp_explicit.context['form'].initial['voucher_type'] == 'issue'
+
+        # Admin with 2 active warehouses -> default is transfer
+        User.objects.create_superuser(
+            username='admin_voucher_wt',
+            email='admin_voucher_wt@example.com',
+            password='password123'
+        )
+        client.login(username='admin_voucher_wt', password='password123')
+        resp_multi = client.get(url)
+        assert resp_multi.status_code == 200
+        assert resp_multi.context['form'].initial['voucher_type'] == 'transfer'
+
+        # Admin with 1 active warehouse -> default is receipt
+        self.w2.is_active = False
+        self.w2.save(update_fields=['is_active'])
+        resp_single = client.get(url)
+        assert resp_single.status_code == 200
+        assert resp_single.context['form'].initial['voucher_type'] == 'receipt'
+        assert '<option value="receipt" selected>'.encode('utf-8') in resp_single.content
