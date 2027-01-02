@@ -66,7 +66,7 @@
     <div class="col-4 text-end">
       <div class="border p-2 rounded bg-light d-inline-block text-center">
         <small class="d-block text-muted">{% trans "تاريخ الفحص" %}</small>
-        <strong class="text-dark font-monospace">{{ print_date|date:"Y-m-d" }}</strong>
+        <strong class="text-dark">{{ print_date|date:"Y-m-d" }}</strong>
       </div>
     </div>
   </div>
@@ -86,7 +86,7 @@
       <tbody>
         {% for row in unit_rows %}
         <tr>
-          <td class="fw-bold font-monospace text-primary text-start ps-2">{{ row.unit.unit_code }}</td>
+          <td class="fw-bold text-primary text-start ps-2">{{ row.unit.unit_code }}</td>
           <td class="fw-bold">{{ row.unit.progress_percentage }}%</td>
           {% for cell in row.cells %}
             <td>

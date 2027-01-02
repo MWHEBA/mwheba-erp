@@ -98,13 +98,13 @@
               <tr>
                 <td class="text-start ps-3 fw-bold text-primary">{% trans "المخطط التراكمي (PV %)" %}</td>
                 {% for pt in s_curve_data %}
-                <td class="font-monospace small text-primary">{{ pt.planned_pct }}%</td>
+                <td class="small text-primary">{{ pt.planned_pct }}%</td>
                 {% endfor %}
               </tr>
               <tr>
                 <td class="text-start ps-3 fw-bold text-success">{% trans "المكتسب الفعلي (EV %)" %}</td>
                 {% for pt in s_curve_data %}
-                <td class="font-monospace small {% if pt.actual_pct is not None %}fw-bold text-success{% else %}text-muted{% endif %}">
+                <td class="small {% if pt.actual_pct is not None %}fw-bold text-success{% else %}text-muted{% endif %}">
                   {% if pt.actual_pct is not None %}{{ pt.actual_pct }}%{% else %}-{% endif %}
                 </td>
                 {% endfor %}
@@ -112,7 +112,7 @@
               <tr>
                 <td class="text-start ps-3 fw-bold text-secondary">{% trans "التكلفة الفعلية (AC %)" %}</td>
                 {% for pt in s_curve_data %}
-                <td class="font-monospace small text-secondary">
+                <td class="small text-secondary">
                   {% if pt.actual_cost_pct is not None %}{{ pt.actual_cost_pct }}%{% else %}-{% endif %}
                 </td>
                 {% endfor %}
@@ -155,12 +155,12 @@
               {% for act in activities_evm %}
               <tr>
                 <td class="ps-3">
-                  <span class="font-monospace fw-bold text-primary d-block">{{ act.code }}</span>
+                  <span class="fw-bold text-primary d-block">{{ act.code }}</span>
                   <span class="fw-semibold text-dark">{{ act.name }}</span>
                 </td>
-                <td class="text-center font-monospace">{{ act.bac|floatformat:0|intcomma }}</td>
-                <td class="text-center font-monospace text-muted">{{ act.planned_pct }}%</td>
-                <td class="text-center font-monospace fw-bold text-primary">{{ act.actual_pct }}%</td>
+                <td class="text-center">{{ act.bac|floatformat:0|intcomma }}</td>
+                <td class="text-center text-muted">{{ act.planned_pct }}%</td>
+                <td class="text-center fw-bold text-primary">{{ act.actual_pct }}%</td>
                 <td class="text-center">
                   <span class="badge {% if act.spi >= 1.0 %}bg-success-subtle text-success border border-success-subtle{% elif act.spi >= 0.95 %}bg-primary-subtle text-primary border border-primary-subtle{% else %}bg-danger-subtle text-danger border border-danger-subtle{% endif %}">
                     {{ act.spi }}
@@ -171,13 +171,13 @@
                     {{ act.cpi|default:"-" }}
                   </span>
                 </td>
-                <td class="text-center font-monospace {% if act.sv >= 0 %}text-success{% else %}text-danger{% endif %}">
+                <td class="text-center {% if act.sv >= 0 %}text-success{% else %}text-danger{% endif %}">
                   {{ act.sv|floatformat:2|intcomma }}
                 </td>
-                <td class="text-center font-monospace {% if act.cv >= 0 %}text-success{% else %}text-danger{% endif %}">
+                <td class="text-center {% if act.cv >= 0 %}text-success{% else %}text-danger{% endif %}">
                   {{ act.cv|floatformat:2|intcomma }}
                 </td>
-                <td class="text-center pe-3 font-monospace fw-semibold">{{ act.eac|floatformat:0|intcomma }}</td>
+                <td class="text-center pe-3 fw-semibold">{{ act.eac|floatformat:0|intcomma }}</td>
               </tr>
               {% empty %}
               <tr>

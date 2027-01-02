@@ -18,7 +18,7 @@
     <tbody>
       {% for b in bookings %}
       <tr class="clickable-row" data-href="{% url 'real_estate:booking_detail' pk=b.id %}" style="cursor: pointer;">
-        <td class="ps-3 fw-bold font-monospace text-primary">{{ b.booking_number }}</td>
+        <td class="ps-3 fw-bold text-primary">{{ b.booking_number }}</td>
         <td>
           <div class="fw-semibold text-dark">{{ b.customer.name }}</div>
           {% if b.customer.phone %}
@@ -26,7 +26,7 @@
           {% endif %}
         </td>
         <td>
-          <div class="fw-bold font-monospace text-dark">{{ b.unit.unit_code }}</div>
+          <div class="fw-bold text-dark">{{ b.unit.unit_code }}</div>
           <small class="text-muted">{{ b.unit.project.name }}</small>
         </td>
         <td>{{ b.booking_date|date:"Y-m-d" }}</td>

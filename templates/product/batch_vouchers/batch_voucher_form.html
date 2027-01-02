@@ -265,7 +265,7 @@
                         </div>
                         <div class="col-6 col-md-2">
                             <label class="form-label form-label-sm">تكلفة الوحدة</label>
-                            <input type="text" inputmode="decimal" name="unit_cost[]" class="form-control form-control-sm unit-cost bg-light text-center" value="{{ item.unit_cost|smart_float }}" readonly>
+                            <input type="text" inputmode="decimal" name="unit_cost[]" class="form-control form-control-sm unit-cost{% if not can_edit_unit_cost %} bg-light{% endif %} text-center" value="{{ item.unit_cost|smart_float }}"{% if not can_edit_unit_cost %} readonly{% endif %}>
                         </div>
                         <div class="col-6 col-md-2">
                             <label class="form-label form-label-sm">الإجمالي</label>
@@ -302,7 +302,7 @@
                     </div>
                     <div class="col-6 col-md-2">
                         <label class="form-label form-label-sm">تكلفة الوحدة</label>
-                        <input type="text" inputmode="decimal" name="unit_cost[]" class="form-control form-control-sm unit-cost bg-light text-center" value="0" readonly>
+                        <input type="text" inputmode="decimal" name="unit_cost[]" class="form-control form-control-sm unit-cost{% if not can_edit_unit_cost %} bg-light{% endif %} text-center" value="0"{% if not can_edit_unit_cost %} readonly{% endif %}>
                     </div>
                     <div class="col-6 col-md-2">
                         <label class="form-label form-label-sm">الإجمالي</label>
@@ -442,15 +442,6 @@ $(document).ready(function () {
         reloadProducts();
     });
 
-    // ===== Fast-Lane Enter on Quantity / Unit Cost -> Add New Line =====
-    $(document).on('keydown', '#items-container .quantity, #items-container .unit-cost, #items-container .unit-price', function(e) {
-        if (e.which === 13 || e.key === 'Enter') {
-            e.preventDefault();
-            e.stopPropagation();
-            $('#add-item').trigger('click');
-        }
-    });
-
     // ===== Product Stock Info Renderer =====
     function renderStockInfo($row, stock) {
         var $info = $row.find('.stock-info');
@@ -510,6 +501,7 @@ $(document).ready(function () {
     ProductPicker.init({
         type: 'batch_voucher',
         priceField: 'cost_price',
+        canEditUnitCost: {% if can_edit_unit_cost %}true{% else %}false{% endif %},
         currencySymbol: '{{ currency_symbol }}',
         getWarehouseId: function() { return $('#id_warehouse').val() || ''; },
         getInvoiceId: function() { return '0'; },
@@ -552,6 +544,11 @@ $(document).ready(function () {
 
     window.calculateRowTotal = calculateRowTotal;
     window.calculateTotals = calculateTotals;
+
+    $(document).on('input change', '.unit-cost', function () {
+        var $row = $(this).closest('.item-row');
+        calculateRowTotal($row);
+    });
 
     $(document).on('input change', '.quantity', function () {
         var $row = $(this).closest('.item-row');
@@ -596,6 +593,17 @@ $(document).ready(function () {
             if (qty <= 0) {
                 errors.push('الصف ' + (i+1) + ': الكمية يجب أن تكون أكبر من صفر');
                 return;
+            }
+            var $costInput = $(this).find('.unit-cost');
+            if ($costInput.length && !$costInput.prop('readonly')) {
+                var costRaw = String($costInput.val() || '').replace(/,/g, '').trim();
+                if (costRaw !== '') {
+                    var costNum = Number(costRaw);
+                    if (isNaN(costNum) || !isFinite(costNum) || costNum < 0) {
+                        errors.push('الصف ' + (i+1) + ': تكلفة الوحدة يجب أن تكون رقماً موجباً أو صفراً');
+                        return;
+                    }
+                }
             }
             validRows++;
             if ((vt === 'issue' || vt === 'transfer') && qty > stock) {

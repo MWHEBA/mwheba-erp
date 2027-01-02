@@ -130,7 +130,7 @@
             <tbody>
               {% for p in partnerships %}
               <tr class="clickable-row" data-href="{% url 'real_estate:partnership_detail' pk=p.pk %}" style="cursor: pointer;">
-                <td class="ps-3 fw-bold text-primary font-monospace">{{ p.partnership_number }}</td>
+                <td class="ps-3 fw-bold text-primary">{{ p.partnership_number }}</td>
                 <td class="fw-semibold">{{ p.project.name }}</td>
                 <td>
                   <div class="fw-bold text-dark">{{ p.partner_name }}</div>

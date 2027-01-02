@@ -55,7 +55,7 @@
     <div class="col-4 text-end">
       <div class="border p-2 text-center rounded bg-light">
         <small class="d-block text-muted">كود التحقق المالي</small>
-        <span class="font-monospace fw-bold text-primary">{{ verification_token }}</span>
+        <span class="fw-bold text-primary">{{ verification_token }}</span>
       </div>
     </div>
   </div>
@@ -65,13 +65,13 @@
     <div class="row g-3 small">
       <div class="col-md-6">
         <div><strong>اسم العميل:</strong> {{ contract.customer.name }} (<code>{{ contract.customer.code }}</code>)</div>
-        <div class="mt-1"><strong>رقم العقد:</strong> <span class="font-monospace fw-bold">{{ contract.contract_number }}</span></div>
-        <div class="mt-1"><strong>تاريخ التعاقد:</strong> <span class="font-monospace">{{ contract.contract_date|date:"Y-m-d" }}</span></div>
+        <div class="mt-1"><strong>رقم العقد:</strong> <span class="fw-bold">{{ contract.contract_number }}</span></div>
+        <div class="mt-1"><strong>تاريخ التعاقد:</strong> <span>{{ contract.contract_date|date:"Y-m-d" }}</span></div>
       </div>
       <div class="col-md-6">
         <div><strong>المشروع العقاري:</strong> {{ contract.unit.project.name }}</div>
-        <div class="mt-1"><strong>كود الوحدة:</strong> <span class="font-monospace fw-bold text-primary">{{ contract.unit.unit_code }}</span></div>
-        <div class="mt-1"><strong>تاريخ استخراج الكشف:</strong> <span class="font-monospace">{{ today|date:"Y-m-d" }}</span></div>
+        <div class="mt-1"><strong>كود الوحدة:</strong> <span class="fw-bold text-primary">{{ contract.unit.unit_code }}</span></div>
+        <div class="mt-1"><strong>تاريخ استخراج الكشف:</strong> <span>{{ today|date:"Y-m-d" }}</span></div>
       </div>
     </div>
   </div>
@@ -91,7 +91,7 @@
         </tr>
       </thead>
       <tbody>
-        <tr class="text-center font-monospace fw-bold">
+        <tr class="text-center fw-bold">
           <td>{{ contract.final_contract_price|floatformat:2|intcomma }}</td>
           <td class="text-success">{{ verified_down_payment|floatformat:2|intcomma }}</td>
           <td class="text-success">{{ paid_installments_total|floatformat:2|intcomma }}</td>
@@ -129,14 +129,14 @@
       <tbody>
         {% for item in installment_items %}
         <tr>
-          <td class="text-center font-monospace">{{ item.installment_number }}</td>
-          <td class="font-monospace">{{ item.due_date|date:"Y-m-d" }}</td>
-          <td class="text-end font-monospace">{{ item.total_amount|floatformat:2|intcomma }}</td>
-          <td class="text-end font-monospace text-success fw-bold">{{ item.paid_amount|floatformat:2|intcomma }}</td>
+          <td class="text-center">{{ item.installment_number }}</td>
+          <td>{{ item.due_date|date:"Y-m-d" }}</td>
+          <td class="text-end">{{ item.total_amount|floatformat:2|intcomma }}</td>
+          <td class="text-end text-success fw-bold">{{ item.paid_amount|floatformat:2|intcomma }}</td>
           {% if item.cash_status == 'WAIVED' %}
-          <td class="text-end font-monospace text-muted">0.00</td>
+          <td class="text-end text-muted">0.00</td>
           {% else %}
-          <td class="text-end font-monospace text-danger">{{ item.remaining_balance|floatformat:2|intcomma }}</td>
+          <td class="text-end text-danger">{{ item.remaining_balance|floatformat:2|intcomma }}</td>
           {% endif %}
           <td class="text-center small">{{ item.get_cash_status_display }}</td>
         </tr>
@@ -166,11 +166,11 @@
       <tbody>
         {% for alloc in cheque_allocations %}
         <tr>
-          <td class="font-monospace fw-bold">{{ alloc.cheque.cheque_number }}</td>
+          <td class="fw-bold">{{ alloc.cheque.cheque_number }}</td>
           <td>{{ alloc.cheque.bank_name|default:"-" }}</td>
-          <td class="font-monospace">{{ alloc.cheque.due_date|date:"Y-m-d" }}</td>
-          <td class="text-center font-monospace">#{{ alloc.installment_item.installment_number }}</td>
-          <td class="text-end font-monospace fw-bold">{{ alloc.allocated_amount|floatformat:2|intcomma }}</td>
+          <td>{{ alloc.cheque.due_date|date:"Y-m-d" }}</td>
+          <td class="text-center">#{{ alloc.installment_item.installment_number }}</td>
+          <td class="text-end fw-bold">{{ alloc.allocated_amount|floatformat:2|intcomma }}</td>
           <td class="text-center small">{{ alloc.cheque.get_status_display }}</td>
         </tr>
         {% endfor %}
@@ -182,7 +182,7 @@
   </div>
 
   <!-- Digital Verification Seal -->
-  <div class="border rounded p-2 bg-light text-center font-monospace small mb-4">
+  <div class="border rounded p-2 bg-light text-center small mb-4">
     <div class="text-muted">بصمة التوثيق الرقمي لكشف الحساب المالي (SHA-256 Statement Seal)</div>
     <strong class="text-dark">{{ verification_hash }}</strong>
   </div>

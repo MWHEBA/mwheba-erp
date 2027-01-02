@@ -116,6 +116,7 @@
             var isPurchase = (opts.type === 'purchase');
             var isServiceType = (opts.allowedItemTypes === 'services');
             var isBatchVoucher = (opts.type === 'batch_voucher' || opts.type === 'voucher');
+            var canEditUnitCost = (opts.canEditUnitCost === true);
             
             var labelProductText = isServiceType ? 'الخدمة' : (isPurchase ? 'المنتج / الصنف' : 'المنتج / الخدمة');
             var priceFieldName = 'unit_price[]';
@@ -195,7 +196,7 @@
                         '<input type="hidden" name="unit[]" class="unit-id-input" value="' + unitId + '">' +
                     '</div>' +
                     '<div class="col-6 col-md-2"><label class="form-label form-label-sm required-field">الكمية <span class="text-danger">*</span></label><input type="number" name="quantity[]" class="form-control form-control-sm quantity text-center" min="1" step="1" value="' + qty + '" required></div>' +
-                    '<div class="col-6 col-md-2"><label class="form-label form-label-sm">تكلفة الوحدة</label><input type="text" inputmode="decimal" name="unit_cost[]" class="form-control form-control-sm unit-cost bg-light text-center" value="' + unitPrice + '" readonly></div>' +
+                    '<div class="col-6 col-md-2"><label class="form-label form-label-sm">تكلفة الوحدة</label><input type="text" inputmode="decimal" name="unit_cost[]" class="form-control form-control-sm unit-cost' + (canEditUnitCost ? '' : ' bg-light') + ' text-center" value="' + unitPrice + '"' + (canEditUnitCost ? '' : ' readonly') + '></div>' +
                     '<div class="col-6 col-md-2"><label class="form-label form-label-sm">الإجمالي</label><div class="input-group input-group-sm"><input type="text" class="form-control form-control-sm item-total text-center" value="' + itemTotal + '" readonly><span class="input-group-text px-1">' + currencySymbol + '</span></div></div>' +
                     removeBtn +
                 '</div>');

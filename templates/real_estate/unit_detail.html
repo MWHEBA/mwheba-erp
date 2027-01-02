@@ -167,7 +167,7 @@
             {% if active_contract %}
             <div class="p-3 bg-light rounded border">
               <div class="d-flex justify-content-between align-items-center mb-2">
-                <span class="fw-bold font-monospace text-primary">{{ active_contract.contract_number }}</span>
+                <span class="fw-bold text-primary">{{ active_contract.contract_number }}</span>
                 <span class="badge bg-success-subtle text-success border border-success-subtle">{% trans "عقد نشط" %}</span>
               </div>
               <div class="small text-dark mb-1">
@@ -183,7 +183,7 @@
             {% elif unit.current_booking %}
             <div class="p-3 bg-light rounded border">
               <div class="d-flex justify-content-between align-items-center mb-2">
-                <span class="fw-bold font-monospace text-warning">{{ unit.current_booking.booking_number }}</span>
+                <span class="fw-bold text-warning">{{ unit.current_booking.booking_number }}</span>
                 <span class="badge bg-warning-subtle text-warning border border-warning-subtle">{% trans "حجز سارٍ" %}</span>
               </div>
               <div class="small text-dark mb-1">
@@ -233,7 +233,7 @@
             <tbody>
               {% for b in bookings %}
               <tr>
-                <td class="ps-3 fw-bold font-monospace text-primary">{{ b.booking_number }}</td>
+                <td class="ps-3 fw-bold text-primary">{{ b.booking_number }}</td>
                 <td>{{ b.customer.name }}</td>
                 <td>{{ b.booking_date|date:"Y-m-d" }}</td>
                 <td>{{ b.expiry_date|date:"Y-m-d" }}</td>

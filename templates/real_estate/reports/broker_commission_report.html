@@ -160,14 +160,14 @@
                   <a href="{% url 'real_estate:broker_detail' pk=b.broker.pk %}" class="fw-bold text-primary text-decoration-none">
                     {{ b.broker.name }}
                   </a>
-                  <small class="text-muted d-block font-monospace">{{ b.broker.code }}</small>
+                  <small class="text-muted d-block">{{ b.broker.code }}</small>
                 </td>
                 <td><span class="badge bg-light text-dark border">{{ b.broker.get_broker_type_display }}</span></td>
-                <td class="text-center fw-bold font-monospace">{{ b.contracts_count }}</td>
-                <td class="text-end fw-bold font-monospace">{{ b.brokered_sales|floatformat:2|intcomma }}</td>
-                <td class="text-end font-monospace text-warning fw-bold">{{ b.total_commission|floatformat:2|intcomma }}</td>
-                <td class="text-end font-monospace text-success fw-bold">{{ b.released_commission|floatformat:2|intcomma }}</td>
-                <td class="text-end pe-3 font-monospace text-danger fw-bold">{{ b.retained_commission|floatformat:2|intcomma }}</td>
+                <td class="text-center fw-bold">{{ b.contracts_count }}</td>
+                <td class="text-end fw-bold">{{ b.brokered_sales|floatformat:2|intcomma }}</td>
+                <td class="text-end text-warning fw-bold">{{ b.total_commission|floatformat:2|intcomma }}</td>
+                <td class="text-end text-success fw-bold">{{ b.released_commission|floatformat:2|intcomma }}</td>
+                <td class="text-end pe-3 text-danger fw-bold">{{ b.retained_commission|floatformat:2|intcomma }}</td>
               </tr>
               {% empty %}
               <tr>
@@ -208,20 +208,20 @@
               {% for row in commission_rows %}
               <tr>
                 <td class="ps-3">
-                  <a href="{% url 'real_estate:contract_detail' pk=row.contract.pk %}" class="fw-bold text-primary text-decoration-none font-monospace">
+                  <a href="{% url 'real_estate:contract_detail' pk=row.contract.pk %}" class="fw-bold text-primary text-decoration-none">
                     {{ row.contract.contract_number }}
                   </a>
                   <small class="text-muted d-block">
-                    <span class="badge bg-light text-dark border font-monospace">{{ row.contract.unit.unit_code }}</span>
+                    <span class="badge bg-light text-dark border">{{ row.contract.unit.unit_code }}</span>
                     {{ row.contract.customer.name }}
                   </small>
                 </td>
                 <td class="fw-semibold">{{ row.broker.name }}</td>
-                <td class="text-end font-monospace">{{ row.contract_price|floatformat:2|intcomma }}</td>
-                <td class="text-center font-monospace">{{ row.commission.commission_rate }}%</td>
-                <td class="text-end font-monospace fw-bold">{{ row.commission.total_commission_amount|floatformat:2|intcomma }}</td>
+                <td class="text-end">{{ row.contract_price|floatformat:2|intcomma }}</td>
+                <td class="text-center">{{ row.commission.commission_rate }}%</td>
+                <td class="text-end fw-bold">{{ row.commission.total_commission_amount|floatformat:2|intcomma }}</td>
                 <td class="text-center">
-                  <div class="font-monospace small fw-bold">{{ row.commission.staged_tranche_1_amount|floatformat:2|intcomma }}</div>
+                  <div class="small fw-bold">{{ row.commission.staged_tranche_1_amount|floatformat:2|intcomma }}</div>
                   {% if row.commission.tranche_1_status == 'PAID' %}
                     <span class="badge bg-success">{% trans "تم الصرف" %}</span>
                   {% elif row.commission.tranche_1_status == 'ELIGIBLE' %}
@@ -231,7 +231,7 @@
                   {% endif %}
                 </td>
                 <td class="text-center">
-                  <div class="font-monospace small fw-bold">{{ row.commission.staged_tranche_2_amount|floatformat:2|intcomma }}</div>
+                  <div class="small fw-bold">{{ row.commission.staged_tranche_2_amount|floatformat:2|intcomma }}</div>
                   {% if row.commission.tranche_2_status == 'PAID' %}
                     <span class="badge bg-success">{% trans "تم الصرف" %}</span>
                   {% elif row.commission.tranche_2_status == 'ELIGIBLE' %}
@@ -240,7 +240,7 @@
                     <span class="badge bg-secondary">{% trans "معلقة" %}</span>
                   {% endif %}
                 </td>
-                <td class="text-end pe-3 font-monospace fw-bold text-danger">
+                <td class="text-end pe-3 fw-bold text-danger">
                   {{ row.retained_amount|floatformat:2|intcomma }}
                 </td>
               </tr>

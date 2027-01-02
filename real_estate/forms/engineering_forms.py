@@ -65,7 +65,7 @@ class ProjectActivityForm(forms.ModelForm):
             'block': forms.Select(attrs={'class': 'form-select select2-filter', 'dir': 'rtl'}),
             'parent_activity': forms.Select(attrs={'class': 'form-select select2-filter', 'dir': 'rtl'}),
             'master_boq_item': forms.Select(attrs={'class': 'form-select select2-filter', 'dir': 'rtl'}),
-            'code': forms.TextInput(attrs={'class': 'form-control font-monospace'}),
+            'code': forms.TextInput(attrs={'class': 'form-control'}),
             'name': forms.TextInput(attrs={'class': 'form-control'}),
             'weight_percentage': forms.NumberInput(attrs={'class': 'form-control', 'step': '0.0001', 'min': 0, 'max': 100}),
             'progress_percentage': forms.NumberInput(attrs={'class': 'form-control', 'step': '0.01', 'min': 0, 'max': 100}),

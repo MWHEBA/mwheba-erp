@@ -26,7 +26,7 @@
           <div>
             <h6 class="fw-bold mb-1">{% trans "تحويل حجز رسمي إلى عقد بيع نهائي (SPA)" %}</h6>
             <div class="small text-muted">
-              {% trans "استمارة الحجز:" %} <strong class="text-dark font-monospace">{{ selected_booking.booking_number }}</strong> |
+              {% trans "استمارة الحجز:" %} <strong class="text-dark">{{ selected_booking.booking_number }}</strong> |
               {% trans "العميل:" %} <strong class="text-dark">{{ selected_booking.customer.name }}</strong> |
               {% trans "جدية الحجز المسددة:" %} <strong class="text-success">{{ selected_booking.holding_deposit|floatformat:2|intcomma }} {{ selected_booking.currency.code|default:"EGP" }}</strong>
             </div>

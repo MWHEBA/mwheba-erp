@@ -165,22 +165,22 @@
             <tbody>
               {% for row in contract_rows %}
               <tr class="clickable-row" data-href="{% url 'real_estate:contract_detail' pk=row.contract.pk %}" style="cursor: pointer;">
-                <td class="ps-3 fw-bold text-primary font-monospace">{{ row.contract.contract_number }}</td>
+                <td class="ps-3 fw-bold text-primary">{{ row.contract.contract_number }}</td>
                 <td>
                   <div class="fw-bold text-dark">{{ row.contract.customer.name }}</div>
                   <small class="text-muted">
-                    <span class="badge bg-light text-dark border font-monospace">{{ row.contract.unit.unit_code }}</span>
+                    <span class="badge bg-light text-dark border">{{ row.contract.unit.unit_code }}</span>
                     {{ row.contract.project.name }}
                   </small>
                 </td>
-                <td class="text-end fw-bold font-monospace">{{ row.final_contract_price|floatformat:2|intcomma }}</td>
-                <td class="text-end font-monospace text-success">{{ row.verified_down_payment|floatformat:2|intcomma }}</td>
-                <td class="text-end font-monospace text-success">{{ row.paid_installments_amount|floatformat:2|intcomma }}</td>
-                <td class="text-end fw-bold font-monospace {% if row.remaining_balance > 0 %}text-danger{% else %}text-success{% endif %}">
+                <td class="text-end fw-bold">{{ row.final_contract_price|floatformat:2|intcomma }}</td>
+                <td class="text-end text-success">{{ row.verified_down_payment|floatformat:2|intcomma }}</td>
+                <td class="text-end text-success">{{ row.paid_installments_amount|floatformat:2|intcomma }}</td>
+                <td class="text-end fw-bold {% if row.remaining_balance > 0 %}text-danger{% else %}text-success{% endif %}">
                   {{ row.remaining_balance|floatformat:2|intcomma }}
                   <div class="small text-muted">{{ row.collection_rate }}% {% trans "محصل" %}</div>
                 </td>
-                <td class="text-end font-monospace text-warning fw-semibold">
+                <td class="text-end text-warning fw-semibold">
                   {{ row.cheques_in_vault|floatformat:2|intcomma }}
                 </td>
                 <td class="text-center">

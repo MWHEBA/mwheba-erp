@@ -18,7 +18,7 @@
     <tbody>
       {% for project in projects %}
       <tr class="clickable-row" data-href="{% url 'real_estate:project_detail' pk=project.id %}" style="cursor: pointer;">
-        <td class="ps-3 fw-bold font-monospace text-primary">{{ project.code }}</td>
+        <td class="ps-3 fw-bold text-primary">{{ project.code }}</td>
         <td>
           <div class="fw-semibold text-dark">{{ project.name }}</div>
           {% if project.currency %}

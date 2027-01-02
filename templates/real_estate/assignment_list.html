@@ -128,7 +128,7 @@
             <tbody>
               {% for item in assignments %}
               <tr class="clickable-row" data-href="{% url 'real_estate:assignment_detail' item.pk %}" role="button">
-                <td class="ps-3 fw-bold font-monospace text-primary">{{ item.assignment_number }}</td>
+                <td class="ps-3 fw-bold text-primary">{{ item.assignment_number }}</td>
                 <td>
                   <div class="fw-semibold">{{ item.contract.contract_number }}</div>
                   <small class="text-muted">{{ item.contract.unit.unit_code }}</small>

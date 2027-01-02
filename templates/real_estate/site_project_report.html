@@ -56,7 +56,7 @@
 
             <div class="col-12 col-md-3">
               <label class="form-label small fw-bold text-muted">{% trans "رقم طلب الفحص (RFI No.)" %}</label>
-              <input type="text" name="rfi" class="form-control font-monospace" value="{{ rfi_filter }}" placeholder="مثال: RFI-CW-01">
+              <input type="text" name="rfi" class="form-control" value="{{ rfi_filter }}" placeholder="مثال: RFI-CW-01">
             </div>
 
             <div class="col-12 col-md-6 d-flex align-items-end gap-2">
@@ -120,7 +120,7 @@
             <tbody>
               {% for row in unit_rows %}
               <tr>
-                <td class="ps-3 fw-bold font-monospace text-primary">
+                <td class="ps-3 fw-bold text-primary">
                   <a href="{% url 'real_estate:unit_detail' pk=row.unit.id %}" class="text-decoration-none">
                     {{ row.unit.unit_code }}
                   </a>
@@ -218,7 +218,7 @@ function openStageModal(unitId, unitCode, floorInfo, tradeTitle, recordId, versi
                 <div>
                   <strong class="text-dark">${s.spec_name}</strong>
                   ${s.brand ? `<span class="badge bg-secondary-subtle text-secondary ms-1">${s.brand}</span>` : ''}
-                  ${s.model_code ? `<span class="badge bg-light text-dark border ms-1 font-monospace">${s.model_code}</span>` : ''}
+                  ${s.model_code ? `<span class="badge bg-light text-dark border ms-1">${s.model_code}</span>` : ''}
                   ${s.workspace ? `<small class="text-muted d-block">${s.workspace}</small>` : ''}
                 </div>
                 ${s.supply_source ? `<span class="small text-muted">${s.supply_source}</span>` : ''}

@@ -232,3 +232,181 @@ class TestBatchVoucherViews:
         data = response.json()
         assert data['unit_cost'] == 100.0
         assert data['product_name'] == 'Test Product 1'
+
+    def test_unit_cost_readonly_for_non_admin_and_editable_for_admin(self, client):
+        url = reverse('product:batch_voucher_create')
+
+        # Non-admin sees readonly unit_cost
+        client.login(username='voucher_user', password='password123')
+        resp_user = client.get(url)
+        assert resp_user.status_code == 200
+        assert resp_user.context['can_edit_unit_cost'] is False
+        assert b'canEditUnitCost: false' in resp_user.content
+        assert b'unit-cost bg-light text-center" value="0" readonly' in resp_user.content
+
+        # Admin sees editable unit_cost
+        User.objects.create_superuser(
+            username='admin_voucher',
+            email='admin_voucher@example.com',
+            password='password123'
+        )
+        client.login(username='admin_voucher', password='password123')
+        resp_admin = client.get(url)
+        assert resp_admin.status_code == 200
+        assert resp_admin.context['can_edit_unit_cost'] is True
+        assert b'canEditUnitCost: true' in resp_admin.content
+        assert b'unit-cost text-center" value="0">' in resp_admin.content
+
+    def test_admin_can_override_unit_cost_on_create_and_non_admin_cannot(self, client):
+        url = reverse('product:batch_voucher_create')
+        self.w1.manager = self.user
+        self.w1.save(update_fields=['manager'])
+
+        # Non-admin POST tries to tamper unit_cost -> backend enforces product.cost_price (100.0)
+        client.login(username='voucher_user', password='password123')
+        client.post(url, data={
+            'voucher_type': 'receipt',
+            'warehouse': self.w1.id,
+            'purpose_type': 'donation',
+            'product[]': [str(self.p1.id)],
+            'quantity[]': ['2'],
+            'unit_cost[]': ['250.0'],
+        }, follow=True)
+        v_user = BatchVoucher.objects.order_by('-id').first()
+        assert v_user is not None
+        assert float(v_user.items.first().unit_cost) == 100.0
+        assert float(v_user.total_value) == 200.0
+
+        # Admin POST overrides unit_cost -> backend accepts 250.0
+        User.objects.create_superuser(
+            username='admin_voucher_2',
+            email='admin_voucher_2@example.com',
+            password='password123'
+        )
+        client.login(username='admin_voucher_2', password='password123')
+        client.post(url, data={
+            'voucher_type': 'receipt',
+            'warehouse': self.w1.id,
+            'purpose_type': 'donation',
+            'product[]': [str(self.p1.id)],
+            'quantity[]': ['2'],
+            'unit_cost[]': ['250.0'],
+        }, follow=True)
+        v_admin = BatchVoucher.objects.order_by('-id').first()
+        assert v_admin is not None
+        assert float(v_admin.items.first().unit_cost) == 250.0
+        assert float(v_admin.total_value) == 500.0
+
+    def test_non_admin_update_preserves_existing_custom_unit_cost(self, client):
+        self.w1.manager = self.user
+        self.w1.save(update_fields=['manager'])
+        voucher = BatchVoucher.objects.create(
+            voucher_type='receipt',
+            warehouse=self.w1,
+            purpose_type='donation',
+            created_by=self.user
+        )
+        BatchVoucherItem.objects.create(
+            batch_voucher=voucher,
+            product=self.p1,
+            quantity=2,
+            unit_cost=250.0,
+            total_cost=500.0
+        )
+        voucher.calculate_totals()
+
+        client.login(username='voucher_user', password='password123')
+        url = reverse('product:batch_voucher_update', args=[voucher.pk])
+        client.post(url, data={
+            'voucher_type': 'receipt',
+            'warehouse': self.w1.id,
+            'purpose_type': 'donation',
+            'product[]': [str(self.p1.id)],
+            'quantity[]': ['3'],
+            'unit_cost[]': ['999.0'],
+        }, follow=True)
+        voucher.refresh_from_db()
+        assert float(voucher.items.first().unit_cost) == 250.0
+        assert float(voucher.total_value) == 750.0
+
+    def test_admin_can_override_unit_cost_on_update(self, client):
+        voucher = BatchVoucher.objects.create(
+            voucher_type='receipt',
+            warehouse=self.w1,
+            purpose_type='donation',
+            created_by=self.user
+        )
+        BatchVoucherItem.objects.create(
+            batch_voucher=voucher,
+            product=self.p1,
+            quantity=2,
+            unit_cost=100.0,
+            total_cost=200.0
+        )
+        voucher.calculate_totals()
+
+        User.objects.create_superuser(
+            username='admin_voucher_upd',
+            email='admin_voucher_upd@example.com',
+            password='password123'
+        )
+        client.login(username='admin_voucher_upd', password='password123')
+        url = reverse('product:batch_voucher_update', args=[voucher.pk])
+        response = client.post(url, data={
+            'voucher_type': 'receipt',
+            'warehouse': self.w1.id,
+            'purpose_type': 'donation',
+            'product[]': [str(self.p1.id)],
+            'quantity[]': ['3'],
+            'unit_cost[]': ['175.50'],
+        }, follow=True)
+        assert response.status_code == 200
+        voucher.refresh_from_db()
+        assert float(voucher.items.first().unit_cost) == 175.50
+        assert float(voucher.total_value) == 526.50
+
+    def test_admin_invalid_or_negative_unit_cost_rejected_with_error(self, client):
+        User.objects.create_superuser(
+            username='admin_voucher_inv',
+            email='admin_voucher_inv@example.com',
+            password='password123'
+        )
+        client.login(username='admin_voucher_inv', password='password123')
+        url = reverse('product:batch_voucher_create')
+
+        for bad_cost in ('abc', '-10'):
+            response = client.post(url, data={
+                'voucher_type': 'receipt',
+                'warehouse': self.w1.id,
+                'purpose_type': 'donation',
+                'product[]': [str(self.p1.id)],
+                'quantity[]': ['2'],
+                'unit_cost[]': [bad_cost],
+            })
+            assert response.status_code == 200
+            assert BatchVoucher.objects.count() == 0
+            non_field = response.context['form'].non_field_errors()
+            assert any('تكلفة الوحدة يجب أن تكون رقماً موجباً أو صفراً' in err for err in non_field)
+
+    def test_admin_unit_cost_rounded_half_up_to_two_decimals(self, client):
+        from decimal import Decimal
+        User.objects.create_superuser(
+            username='admin_voucher_rnd',
+            email='admin_voucher_rnd@example.com',
+            password='password123'
+        )
+        client.login(username='admin_voucher_rnd', password='password123')
+        url = reverse('product:batch_voucher_create')
+        response = client.post(url, data={
+            'voucher_type': 'receipt',
+            'warehouse': self.w1.id,
+            'purpose_type': 'donation',
+            'product[]': [str(self.p1.id)],
+            'quantity[]': ['2'],
+            'unit_cost[]': ['12.345'],
+        }, follow=True)
+        assert response.status_code == 200
+        voucher = BatchVoucher.objects.order_by('-id').first()
+        assert voucher is not None
+        assert voucher.items.first().unit_cost == Decimal('12.35')
+        assert voucher.total_value == Decimal('24.70')

@@ -94,7 +94,7 @@
           <div class="row g-3 mb-4">
             <div class="col-12 col-md-6">
               <label class="text-muted small">{% trans "رقم التذكرة" %}</label>
-              <div class="fw-bold text-primary fs-5 font-monospace">{{ ticket.ticket_number }}</div>
+              <div class="fw-bold text-primary fs-5">{{ ticket.ticket_number }}</div>
             </div>
             <div class="col-12 col-md-6">
               <label class="text-muted small">{% trans "تاريخ تسجيل البلاغ" %}</label>
@@ -156,7 +156,7 @@
             </div>
             <div class="col-12 col-md-4">
               <label class="text-muted small">{% trans "رقم القيد المحاسبي" %}</label>
-              <div><span class="badge bg-light text-dark border font-monospace fs-6">{{ ticket.retention_journal_entry.number|default:"-" }}</span></div>
+              <div><span class="badge bg-light text-dark border fs-6">{{ ticket.retention_journal_entry.number|default:"-" }}</span></div>
             </div>
             <div class="col-12 col-md-4">
               <label class="text-muted small">{% trans "حساب السداد المنصرف منه" %}</label>
@@ -378,7 +378,7 @@
         <div class="modal-body p-4">
           <div class="alert alert-light border mb-3 small">
             <div>{% trans "المقاول المسؤول:" %} <strong class="text-dark">{{ ticket.responsible_contractor.name }}</strong></div>
-            <div>{% trans "رصيد تأمين الأعمال المتاح بالمشروع:" %} <strong class="text-danger font-monospace">{{ contractor_retention_balance|floatformat:2|intcomma }} ج.م</strong></div>
+            <div>{% trans "رصيد تأمين الأعمال المتاح بالمشروع:" %} <strong class="text-danger">{{ contractor_retention_balance|floatformat:2|intcomma }} ج.م</strong></div>
           </div>
           <div class="mb-3">
             <label class="form-label small fw-bold">{% trans "تكلفة الإصلاح الفعلي المنفذة" %} <span class="text-danger">*</span></label>

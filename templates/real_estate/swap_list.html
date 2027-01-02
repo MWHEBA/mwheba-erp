@@ -130,18 +130,18 @@
             <tbody>
               {% for s in swaps %}
               <tr class="clickable-row" data-href="{% url 'real_estate:swap_detail' pk=s.pk %}" style="cursor: pointer;">
-                <td class="ps-3 fw-bold text-primary font-monospace">{{ s.swap_number }}</td>
+                <td class="ps-3 fw-bold text-primary">{{ s.swap_number }}</td>
                 <td class="fw-semibold">{{ s.contract.customer.name }}</td>
                 <td>
-                  <span class="badge bg-light text-dark border font-monospace">{{ s.old_unit.unit_code }}</span>
+                  <span class="badge bg-light text-dark border">{{ s.old_unit.unit_code }}</span>
                 </td>
                 <td>
-                  <span class="badge bg-light text-success border font-monospace fw-bold">{{ s.new_unit.unit_code }}</span>
+                  <span class="badge bg-light text-success border fw-bold">{{ s.new_unit.unit_code }}</span>
                 </td>
-                <td class="text-end font-monospace fw-bold {% if s.price_difference > 0 %}text-danger{% elif s.price_difference < 0 %}text-success{% else %}text-muted{% endif %}">
+                <td class="text-end fw-bold {% if s.price_difference > 0 %}text-danger{% elif s.price_difference < 0 %}text-success{% else %}text-muted{% endif %}">
                   {% if s.price_difference > 0 %}+{% endif %}{{ s.price_difference|floatformat:2|intcomma }} ج.م
                 </td>
-                <td class="text-end font-monospace text-muted">{{ s.administrative_fee|floatformat:2|intcomma }} ج.م</td>
+                <td class="text-end text-muted">{{ s.administrative_fee|floatformat:2|intcomma }} ج.م</td>
                 <td class="text-center small text-muted">{{ s.swap_date|date:"d/m/Y" }}</td>
                 <td class="text-center">
                   {% if s.status == 'EXECUTED' %}

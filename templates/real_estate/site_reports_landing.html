@@ -132,7 +132,7 @@
             <div class="card h-100 border shadow-sm">
               <div class="card-header bg-light border-bottom d-flex align-items-center justify-content-between p-3">
                 <div>
-                  <span class="badge bg-secondary font-monospace">{{ card.project.code }}</span>
+                  <span class="badge bg-secondary">{{ card.project.code }}</span>
                   <h6 class="card-title fw-bold text-dark mb-0 mt-1">{{ card.project.name }}</h6>
                 </div>
                 <span class="badge {% if card.project.status == 'COMPLETED' %}bg-success{% elif card.project.status == 'UNDER_CONSTRUCTION' %}bg-primary{% elif card.project.status == 'ON_HOLD' %}bg-warning{% else %}bg-secondary{% endif %}">

@@ -18,7 +18,7 @@
             <span class="stats-card-title text-muted small">{% trans "إجمالي قرارات التسوية" %}</span>
             <div class="stats-card-icon text-info"><i class="fas fa-file-invoice-dollar fa-lg"></i></div>
           </div>
-          <div class="stats-card-value h4 fw-bold font-monospace mb-0">{{ total_settlements_count }}</div>
+          <div class="stats-card-value h4 fw-bold mb-0">{{ total_settlements_count }}</div>
         </div>
       </div>
     </div>
@@ -30,7 +30,7 @@
             <span class="stats-card-title text-muted small">{% trans "إجمالي الأمانات الملغاة" %}</span>
             <div class="stats-card-icon text-primary"><i class="fas fa-coins fa-lg"></i></div>
           </div>
-          <div class="stats-card-value h4 fw-bold font-monospace mb-0">{{ total_deposit_sum|floatformat:2|intcomma }}</div>
+          <div class="stats-card-value h4 fw-bold mb-0">{{ total_deposit_sum|floatformat:2|intcomma }}</div>
         </div>
       </div>
     </div>
@@ -42,7 +42,7 @@
             <span class="stats-card-title text-muted small">{% trans "مصاريف إدارية مخصومة" %}</span>
             <div class="stats-card-icon text-danger"><i class="fas fa-cut fa-lg"></i></div>
           </div>
-          <div class="stats-card-value h4 fw-bold font-monospace mb-0">{{ total_deductions_sum|floatformat:2|intcomma }}</div>
+          <div class="stats-card-value h4 fw-bold mb-0">{{ total_deductions_sum|floatformat:2|intcomma }}</div>
         </div>
       </div>
     </div>
@@ -54,7 +54,7 @@
             <span class="stats-card-title text-muted small">{% trans "صافي المسترد والمسيل" %}</span>
             <div class="stats-card-icon text-success"><i class="fas fa-check-circle fa-lg"></i></div>
           </div>
-          <div class="stats-card-value h4 fw-bold font-monospace mb-0">{{ total_cleared_sum|floatformat:2|intcomma }}</div>
+          <div class="stats-card-value h4 fw-bold mb-0">{{ total_cleared_sum|floatformat:2|intcomma }}</div>
         </div>
       </div>
     </div>
@@ -66,7 +66,7 @@
             <span class="stats-card-title text-muted small">{% trans "متبقٍ معلق للصرف" %}</span>
             <div class="stats-card-icon text-warning"><i class="fas fa-clock fa-lg"></i></div>
           </div>
-          <div class="stats-card-value h4 fw-bold font-monospace mb-0">{{ total_remaining_sum|floatformat:2|intcomma }}</div>
+          <div class="stats-card-value h4 fw-bold mb-0">{{ total_remaining_sum|floatformat:2|intcomma }}</div>
         </div>
       </div>
     </div>
@@ -78,7 +78,7 @@
             <span class="stats-card-title text-muted small">{% trans "شيكات رد صادرة" %}</span>
             <div class="stats-card-icon text-info"><i class="fas fa-money-check fa-lg"></i></div>
           </div>
-          <div class="stats-card-value h4 fw-bold font-monospace mb-0">{{ cheques_count }}</div>
+          <div class="stats-card-value h4 fw-bold mb-0">{{ cheques_count }}</div>
         </div>
       </div>
     </div>
@@ -166,40 +166,40 @@
               {% for s in settlements %}
               <tr>
                 <td class="ps-3 text-start">
-                  <div class="fw-bold font-monospace text-primary">{{ s.settlement_number }}</div>
+                  <div class="fw-bold text-primary">{{ s.settlement_number }}</div>
                   <div class="small text-muted">{{ s.settlement_date|date:"Y-m-d" }}</div>
                 </td>
                 <td>
-                  <a href="{% url 'real_estate:booking_detail' pk=s.booking.id %}" class="fw-bold text-decoration-none font-monospace">
+                  <a href="{% url 'real_estate:booking_detail' pk=s.booking.id %}" class="fw-bold text-decoration-none">
                     {{ s.booking.booking_number }}
                   </a>
                 </td>
                 <td class="text-start">
                   <div class="fw-bold text-dark">{{ s.booking.customer.name }}</div>
-                  <div class="small text-muted font-monospace">{{ s.booking.customer.phone|default:"-" }}</div>
+                  <div class="small text-muted">{{ s.booking.customer.phone|default:"-" }}</div>
                 </td>
                 <td>
-                  <span class="badge bg-secondary font-monospace">{{ s.booking.unit.unit_code }}</span>
+                  <span class="badge bg-secondary">{{ s.booking.unit.unit_code }}</span>
                   <div class="small text-muted">{{ s.booking.unit.project.name }}</div>
                 </td>
-                <td class="font-monospace fw-bold">
+                <td class="fw-bold">
                   {{ s.total_deposit_paid|floatformat:2|intcomma }} {{ s.currency.code }}
                 </td>
-                <td class="font-monospace text-danger">
+                <td class="text-danger">
                   {% if s.approved_deduction_fees > 0 %}
                     -{{ s.approved_deduction_fees|floatformat:2|intcomma }}
                   {% else %}
                     0.00
                   {% endif %}
                 </td>
-                <td class="font-monospace fw-bold text-success">
+                <td class="fw-bold text-success">
                   {{ s.net_refundable_amount|floatformat:2|intcomma }} {{ s.currency.code }}
                 </td>
                 <td>
-                  <div class="font-monospace text-primary fw-bold">{{ s.cleared_amount|floatformat:2|intcomma }}</div>
+                  <div class="text-primary fw-bold">{{ s.cleared_amount|floatformat:2|intcomma }}</div>
                   {% for d in s.disbursements.all %}
                     {% if d.cheque %}
-                      <div class="small text-muted font-monospace" title="{% trans 'شيك صادر' %}">
+                      <div class="small text-muted" title="{% trans 'شيك صادر' %}">
                         <i class="fas fa-money-check text-info me-1"></i>#{{ d.cheque.cheque_number }} ({{ d.cheque.due_date|date:"Y-m-d" }})
                         <span class="badge bg-light text-dark border">{{ d.cheque.get_status_display }}</span>
                       </div>
@@ -210,7 +210,7 @@
                     {% endif %}
                   {% endfor %}
                 </td>
-                <td class="font-monospace fw-bold {% if s.remaining_disbursable_amount > 0 %}text-warning{% else %}text-muted{% endif %}">
+                <td class="fw-bold {% if s.remaining_disbursable_amount > 0 %}text-warning{% else %}text-muted{% endif %}">
                   {{ s.remaining_disbursable_amount|floatformat:2|intcomma }}
                 </td>
                 <td>

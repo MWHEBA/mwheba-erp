@@ -150,28 +150,28 @@
               <tr class="clickable-row" data-href="{% url 'real_estate:project_detail' pk=row.project.pk %}" style="cursor: pointer;">
                 <td class="ps-3">
                   <div class="fw-bold text-primary">{{ row.project.name }}</div>
-                  <small class="text-muted font-monospace">{{ row.project.code }} — {{ row.project.get_status_display }}</small>
+                  <small class="text-muted">{{ row.project.code }} — {{ row.project.get_status_display }}</small>
                 </td>
                 <td class="text-center">
-                  <span class="badge bg-light text-dark border font-monospace">
+                  <span class="badge bg-light text-dark border">
                     {{ row.sold_units }} / {{ row.total_units }} {% trans "مباع" %} ({{ row.absorption_rate }}%)
                   </span>
                   <div class="small text-success fw-semibold mt-1">
                     <i class="fas fa-key me-1"></i>{{ row.delivered_units_count }} {% trans "وحدة مسلمة" %}
                   </div>
                 </td>
-                <td class="text-end fw-bold font-monospace">{{ row.contracted_sales|floatformat:2|intcomma }}</td>
-                <td class="text-end font-monospace text-warning fw-semibold">{{ row.deferred_revenue|floatformat:2|intcomma }}</td>
-                <td class="text-end font-monospace text-success fw-bold">{{ row.recognized_revenue|floatformat:2|intcomma }}</td>
-                <td class="text-end font-monospace text-danger fw-semibold">
+                <td class="text-end fw-bold">{{ row.contracted_sales|floatformat:2|intcomma }}</td>
+                <td class="text-end text-warning fw-semibold">{{ row.deferred_revenue|floatformat:2|intcomma }}</td>
+                <td class="text-end text-success fw-bold">{{ row.recognized_revenue|floatformat:2|intcomma }}</td>
+                <td class="text-end text-danger fw-semibold">
                   {{ row.total_wip_cost|floatformat:2|intcomma }}
                   {% if row.infra_wip > 0 %}
                   <div class="small text-muted">{% trans "منها مرافق:" %} {{ row.infra_wip|floatformat:0|intcomma }}</div>
                   {% endif %}
                 </td>
-                <td class="text-end font-monospace">{{ row.interim_cogs|floatformat:2|intcomma }}</td>
-                <td class="text-end font-monospace fw-bold text-info">{{ row.remaining_wip_inventory|floatformat:2|intcomma }}</td>
-                <td class="text-end pe-3 font-monospace text-muted">{{ row.cost_per_sqm|floatformat:2|intcomma }} <small>{% trans "ج.م/م²" %}</small></td>
+                <td class="text-end">{{ row.interim_cogs|floatformat:2|intcomma }}</td>
+                <td class="text-end fw-bold text-info">{{ row.remaining_wip_inventory|floatformat:2|intcomma }}</td>
+                <td class="text-end pe-3 text-muted">{{ row.cost_per_sqm|floatformat:2|intcomma }} <small>{% trans "ج.م/م²" %}</small></td>
               </tr>
               {% empty %}
               <tr>

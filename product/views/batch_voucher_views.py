@@ -1,7 +1,7 @@
 """
 Views للأذون الجماعية (Batch Vouchers)
 """
-from decimal import Decimal, InvalidOperation
+from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 from django.contrib.auth.mixins import LoginRequiredMixin, PermissionRequiredMixin
 from django.core.exceptions import PermissionDenied
 from django.views.generic import ListView, CreateView, UpdateView, DetailView, View
@@ -21,7 +21,15 @@ from product.services.batch_voucher_service import BatchVoucherService
 logger = logging.getLogger(__name__)
 
 
-def _parse_batch_voucher_items(request):
+def _can_edit_batch_unit_cost(user):
+    """التحقق من صلاحية تعديل تكلفة الوحدة يدوياً في الأذون الجماعية (للأدمن فقط)."""
+    return bool(
+        getattr(user, 'is_authenticated', False)
+        and (getattr(user, 'is_superuser', False) or getattr(user, 'is_admin', False))
+    )
+
+
+def _parse_batch_voucher_items(request, allow_cost_override=False, existing_costs=None):
     """استخراج بنود الإذن الجماعي مع التحقق من صحة الكميات والتكاليف غير السالبة."""
     product_ids = request.POST.getlist('product[]')
     quantities = request.POST.getlist('quantity[]')
@@ -29,26 +37,58 @@ def _parse_batch_voucher_items(request):
     if not unit_costs:
         unit_costs = request.POST.getlist('unit_price[]')
 
-    valid_items = []
+    # تعبئة قائمة التكاليف إن كانت فارغة لتفادي فقدان بنود عند عدم إرسال الحقل
+    if len(unit_costs) < len(product_ids):
+        unit_costs = unit_costs + ['0'] * (len(product_ids) - len(unit_costs))
+
+    existing_costs = existing_costs or {}
+    parsed_rows = []
     for pid, qty, cost in zip(product_ids, quantities, unit_costs):
         if not (pid and qty and str(pid).isdigit()):
             continue
         try:
             qty_dec = Decimal(str(qty).replace(',', '').strip())
-            cost_val = Decimal(str(cost).replace(',', '').strip()) if cost and str(cost).strip() else Decimal('0')
         except (ValueError, TypeError, InvalidOperation):
             continue
         if not qty_dec.is_finite() or qty_dec <= 0:
             continue
-        if not cost_val.is_finite() or cost_val < Decimal('0'):
-            return None, 'تكلفة الوحدة يجب أن تكون رقماً موجباً أو صفراً'
-        valid_items.append({
-            'product_id': int(pid),
-            'quantity': int(qty_dec),
-            'unit_cost': cost_val,
-        })
-    if not valid_items:
+
+        cost_val = Decimal('0')
+        if allow_cost_override:
+            cost_raw = str(cost).replace(',', '').strip() if cost is not None else ''
+            if cost_raw:
+                try:
+                    cost_val = Decimal(cost_raw)
+                except (ValueError, TypeError, InvalidOperation):
+                    return None, 'تكلفة الوحدة يجب أن تكون رقماً موجباً أو صفراً'
+                if not cost_val.is_finite() or cost_val < Decimal('0'):
+                    return None, 'تكلفة الوحدة يجب أن تكون رقماً موجباً أو صفراً'
+        parsed_rows.append((int(pid), int(qty_dec), cost_val))
+
+    if not parsed_rows:
         return None, 'يرجى إضافة بند واحد على الأقل مع تحديد المنتج والكمية'
+
+    product_cost_map = {}
+    if not allow_cost_override:
+        pids = list({row[0] for row in parsed_rows})
+        product_cost_map = dict(
+            Product.objects.filter(id__in=pids).values_list('id', 'cost_price')
+        )
+
+    valid_items = []
+    for pid, qty_int, cost_val in parsed_rows:
+        if allow_cost_override:
+            final_cost = cost_val
+        elif pid in existing_costs:
+            final_cost = existing_costs[pid]
+        else:
+            final_cost = product_cost_map.get(pid) or Decimal('0')
+        final_cost = Decimal(str(final_cost)).quantize(Decimal('0.01'), rounding=ROUND_HALF_UP)
+        valid_items.append({
+            'product_id': pid,
+            'quantity': qty_int,
+            'unit_cost': final_cost,
+        })
     return valid_items, None
 
 
@@ -178,6 +218,7 @@ class BatchVoucherCreateView(LoginRequiredMixin, PermissionRequiredMixin, Create
             'warehouses': warehouses,
             'currency_symbol': currency_symbol,
             'product_categories': product_categories,
+            'can_edit_unit_cost': _can_edit_batch_unit_cost(self.request.user),
             'breadcrumb_items': [
                 {'title': 'الرئيسية', 'url': reverse('core:dashboard'), 'icon': 'fas fa-home'},
                 {'title': 'الأذون الجماعية', 'url': reverse('product:batch_voucher_list'), 'icon': 'fas fa-layer-group'},
@@ -196,7 +237,10 @@ class BatchVoucherCreateView(LoginRequiredMixin, PermissionRequiredMixin, Create
         if not form.is_valid():
             return self.form_invalid(form)
 
-        valid_items, error_msg = _parse_batch_voucher_items(request)
+        valid_items, error_msg = _parse_batch_voucher_items(
+            request,
+            allow_cost_override=_can_edit_batch_unit_cost(request.user),
+        )
         if error_msg:
             form.add_error(None, error_msg)
             return self.form_invalid(form)
@@ -266,6 +310,7 @@ class BatchVoucherUpdateView(LoginRequiredMixin, PermissionRequiredMixin, Update
             'currency_symbol': currency_symbol,
             'product_categories': product_categories,
             'existing_items': existing_items,
+            'can_edit_unit_cost': _can_edit_batch_unit_cost(self.request.user),
             'breadcrumb_items': [
                 {'title': 'الرئيسية', 'url': reverse('core:dashboard'), 'icon': 'fas fa-home'},
                 {'title': 'الأذون الجماعية', 'url': reverse('product:batch_voucher_list'), 'icon': 'fas fa-layer-group'},
@@ -286,7 +331,14 @@ class BatchVoucherUpdateView(LoginRequiredMixin, PermissionRequiredMixin, Update
         if not form.is_valid():
             return self.form_invalid(form)
 
-        valid_items, error_msg = _parse_batch_voucher_items(request)
+        existing_costs = dict(
+            self.object.items.values_list('product_id', 'unit_cost')
+        )
+        valid_items, error_msg = _parse_batch_voucher_items(
+            request,
+            allow_cost_override=_can_edit_batch_unit_cost(request.user),
+            existing_costs=existing_costs,
+        )
         if error_msg:
             form.add_error(None, error_msg)
             return self.form_invalid(form)

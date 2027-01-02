@@ -85,7 +85,7 @@
             <div class="row g-3">
               <div class="col-6 col-md-4">
                 <span class="text-muted d-block small mb-1">{% trans "رقم العقد" %}</span>
-                <span class="fs-5 fw-bold font-monospace text-primary">{{ contract.contract_number }}</span>
+                <span class="fs-5 fw-bold text-primary">{{ contract.contract_number }}</span>
               </div>
               <div class="col-6 col-md-4">
                 <span class="text-muted d-block small mb-1">{% trans "تاريخ إبرام العقد" %}</span>
@@ -110,7 +110,7 @@
               </div>
               <div class="col-6 col-md-4">
                 <span class="text-muted d-block small mb-1">{% trans "الوحدة العقارية" %}</span>
-                <a href="{% url 'real_estate:unit_detail' pk=contract.unit.id %}" class="fw-bold font-monospace text-primary text-decoration-none">
+                <a href="{% url 'real_estate:unit_detail' pk=contract.unit.id %}" class="fw-bold text-primary text-decoration-none">
                   {{ contract.unit.unit_code }}
                 </a>
                 <small class="text-muted">({{ contract.unit.gross_area }} م²)</small>
@@ -133,25 +133,25 @@
             <div class="row g-3">
               <div class="col-md-3">
                 <span class="text-muted d-block small mb-1">{% trans "باكية جراج السيارات" %}</span>
-                <span class="fw-bold font-monospace text-dark">{{ contract.parking_slot_code|default:"-" }}</span>
+                <span class="fw-bold text-dark">{{ contract.parking_slot_code|default:"-" }}</span>
                 {% if contract.parking_slot_price > 0 %}
-                  <span class="small text-muted font-monospace d-block">({{ contract.parking_slot_price }} {{ contract.currency.code|default:"EGP" }})</span>
+                  <span class="small text-muted d-block">({{ contract.parking_slot_price }} {{ contract.currency.code|default:"EGP" }})</span>
                 {% endif %}
               </div>
               <div class="col-md-3">
                 <span class="text-muted d-block small mb-1">{% trans "غرفة تخزين (مخزن)" %}</span>
-                <span class="fw-bold font-monospace text-dark">{{ contract.storage_locker_code|default:"-" }}</span>
+                <span class="fw-bold text-dark">{{ contract.storage_locker_code|default:"-" }}</span>
                 {% if contract.storage_locker_price > 0 %}
-                  <span class="small text-muted font-monospace d-block">({{ contract.storage_locker_price }} {{ contract.currency.code|default:"EGP" }})</span>
+                  <span class="small text-muted d-block">({{ contract.storage_locker_price }} {{ contract.currency.code|default:"EGP" }})</span>
                 {% endif %}
               </div>
               <div class="col-md-3">
                 <span class="text-muted d-block small mb-1">{% trans "أمانة مقايسات المرافق" %}</span>
-                <span class="fw-bold font-monospace text-dark">{{ contract.utilities_deposit_amount|default:"0.00" }} {{ contract.currency.code|default:"EGP" }}</span>
+                <span class="fw-bold text-dark">{{ contract.utilities_deposit_amount|default:"0.00" }} {{ contract.currency.code|default:"EGP" }}</span>
               </div>
               <div class="col-md-3">
                 <span class="text-muted d-block small mb-1">{% trans "وديعة الصيانة الدورية" %}</span>
-                <span class="fw-bold font-monospace text-dark">{{ contract.maintenance_deposit_amount|default:"0.00" }} {{ contract.currency.code|default:"EGP" }}</span>
+                <span class="fw-bold text-dark">{{ contract.maintenance_deposit_amount|default:"0.00" }} {{ contract.currency.code|default:"EGP" }}</span>
               </div>
             </div>
           </div>
@@ -176,7 +176,7 @@
                   <span class="fw-bold text-dark">{{ contract.customer.name }}</span>
                   <small class="badge bg-primary-subtle text-primary border ms-1">{% trans "المالك الرئيسي" %}</small>
                 </div>
-                <span class="fw-bold font-monospace">{{ contract.primary_owner_share|default:"100.00" }}%</span>
+                <span class="fw-bold">{{ contract.primary_owner_share|default:"100.00" }}%</span>
               </li>
               {% for co in co_owners %}
               <li class="list-group-item d-flex justify-content-between align-items-center px-0 py-2">
@@ -191,7 +191,7 @@
                   </div>
                   {% endif %}
                 </div>
-                <span class="font-monospace text-secondary">{{ co.share_percentage }}%</span>
+                <span class="text-secondary">{{ co.share_percentage }}%</span>
               </li>
               {% endfor %}
             </ul>
@@ -259,20 +259,20 @@
             {% for rf in resale_refunds %}
             <div class="p-2 border rounded bg-light mb-2 small">
               <div class="d-flex justify-content-between mb-1">
-                <span class="font-monospace fw-bold text-primary">{{ rf.refund_number }}</span>
+                <span class="fw-bold text-primary">{{ rf.refund_number }}</span>
                 <span class="badge bg-warning text-dark">{{ rf.get_status_display }}</span>
               </div>
               <div class="d-flex justify-content-between mb-1">
                 <span class="text-muted">{% trans "المسدد قبل الفسخ:" %}</span>
-                <span class="font-monospace">{{ rf.total_paid_before_cancellation|floatformat:2|intcomma }} ج.م</span>
+                <span>{{ rf.total_paid_before_cancellation|floatformat:2|intcomma }} ج.م</span>
               </div>
               <div class="d-flex justify-content-between mb-1">
                 <span class="text-muted">{% trans "غرامة الفسخ:" %}</span>
-                <span class="font-monospace text-danger">-{{ rf.cancellation_penalty_amount|floatformat:2|intcomma }} ج.م</span>
+                <span class="text-danger">-{{ rf.cancellation_penalty_amount|floatformat:2|intcomma }} ج.م</span>
               </div>
               <div class="d-flex justify-content-between fw-bold pt-1 border-top">
                 <span>{% trans "صافي المستحق:" %}</span>
-                <span class="font-monospace text-success">{{ rf.net_refundable_amount|floatformat:2|intcomma }} ج.م</span>
+                <span class="text-success">{{ rf.net_refundable_amount|floatformat:2|intcomma }} ج.م</span>
               </div>
             </div>
             {% endfor %}
@@ -299,22 +299,22 @@
               {% for s in survey_adjustments %}
               <div class="p-2 border rounded bg-light mb-2 small">
                 <div class="d-flex justify-content-between mb-1">
-                  <span class="font-monospace fw-bold text-primary">{{ s.survey_report_reference }}</span>
+                  <span class="fw-bold text-primary">{{ s.survey_report_reference }}</span>
                   <span class="badge bg-secondary">{{ s.get_status_display }}</span>
                 </div>
                 <div class="d-flex justify-content-between mb-1">
                   <span class="text-muted">{% trans "المساحة الفعلية:" %}</span>
-                  <span class="font-monospace fw-bold">{{ s.actual_surveyed_area|floatformat:2 }} م2</span>
+                  <span class="fw-bold">{{ s.actual_surveyed_area|floatformat:2 }} م2</span>
                 </div>
                 <div class="d-flex justify-content-between mb-1">
                   <span class="text-muted">{% trans "فرق المساحة:" %}</span>
-                  <span class="font-monospace {% if s.variance_area < 0 %}text-danger{% else %}text-success{% endif %}">
+                  <span class="{% if s.variance_area < 0 %}text-danger{% else %}text-success{% endif %}">
                     {{ s.variance_area|floatformat:2 }} م2 ({{ s.variance_percentage|floatformat:2 }}%)
                   </span>
                 </div>
                 <div class="d-flex justify-content-between fw-bold pt-1 border-top">
                   <span>{% trans "قيمة التسوية المالية:" %}</span>
-                  <span class="font-monospace">{{ s.net_financial_adjustment|floatformat:2|intcomma }} ج.م</span>
+                  <span>{{ s.net_financial_adjustment|floatformat:2|intcomma }} ج.م</span>
                 </div>
               </div>
               {% endfor %}
@@ -379,7 +379,7 @@
             </div>
             <div class="mb-3">
               <label class="form-label small fw-bold text-muted">{% trans "تفويض العضو المنتدب (CEO Override Token) - إن لزم" %}</label>
-              <input type="text" name="ceo_override_token" class="form-control font-monospace"
+              <input type="text" name="ceo_override_token" class="form-control"
                      placeholder="{% trans 'مطلوب فقط إذا كان العميل مسجلاً كعميل مباشر...' %}">
             </div>
             <div class="mb-2">
@@ -430,7 +430,7 @@
                 {% trans "قيمة غرامة الفسخ الإدارية المخصومة" %}
               </label>
               <div class="input-group">
-                <input type="number" step="0.01" min="0" name="penalty_amount" id="term_penalty" class="form-control font-monospace" value="0.00">
+                <input type="number" step="0.01" min="0" name="penalty_amount" id="term_penalty" class="form-control" value="0.00">
                 <span class="input-group-text">{{ contract.currency.code|default:"EGP" }}</span>
               </div>
               <div class="form-text small text-muted">
@@ -567,7 +567,7 @@
             <tbody>
               {% for it in installment_items %}
               <tr>
-                <td class="ps-3 font-monospace text-muted">{{ it.installment_number }}</td>
+                <td class="ps-3 text-muted">{{ it.installment_number }}</td>
                 <td>{{ it.due_date|date:"Y-m-d" }}</td>
                 <td>
                   {% if it.milestone_link %}

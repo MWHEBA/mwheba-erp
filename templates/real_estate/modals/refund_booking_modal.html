@@ -16,7 +16,7 @@
           <div class="d-flex justify-content-between align-items-center mb-3 p-3 bg-light rounded border">
             <div>
               <div class="small text-muted">{% trans "المبلغ المستحق رده للعميل" %}</div>
-              <div class="fs-4 fw-bold text-success font-monospace">
+              <div class="fs-4 fw-bold text-success">
                 {% if settlement %}{{ settlement.remaining_disbursable_amount }}{% else %}{{ booking.holding_deposit|default:"0.00" }}{% endif %}
                 {{ booking.currency.code|default:"EGP" }}
               </div>
@@ -65,7 +65,7 @@
                 <label for="cheque_number" class="form-label small fw-semibold text-dark">
                   {% trans "رقم الشيك" %} <span class="text-danger">*</span>
                 </label>
-                <input type="text" name="cheque_number" id="cheque_number" class="form-control form-control-sm font-monospace" placeholder="{% trans 'مثال: 001248' %}">
+                <input type="text" name="cheque_number" id="cheque_number" class="form-control form-control-sm" placeholder="{% trans 'مثال: 001248' %}">
               </div>
               <div class="col-md-6">
                 <label for="cheque_due_date" class="form-label small fw-semibold text-dark">

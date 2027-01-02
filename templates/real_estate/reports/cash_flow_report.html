@@ -147,14 +147,14 @@
             <tbody>
               {% for m in monthly_summary %}
               <tr>
-                <td class="ps-3 fw-bold text-primary font-monospace">{{ m.month }}</td>
-                <td class="text-end font-monospace">{{ m.scheduled_inflow|floatformat:2|intcomma }}</td>
-                <td class="text-end font-monospace text-success">{{ m.collected_inflow|floatformat:2|intcomma }}</td>
-                <td class="text-end font-monospace fw-semibold">{{ m.expected_remaining_inflow|floatformat:2|intcomma }}</td>
-                <td class="text-end font-monospace text-info">{{ m.cheque_backed_inflow|floatformat:2|intcomma }}</td>
-                <td class="text-end font-monospace text-warning">{{ m.unbacked_inflow|floatformat:2|intcomma }}</td>
-                <td class="text-end font-monospace text-danger">{{ m.contractor_outflow|floatformat:2|intcomma }}</td>
-                <td class="text-end pe-3 fw-bold font-monospace {% if m.net_liquidity >= 0 %}text-success{% else %}text-danger{% endif %}">
+                <td class="ps-3 fw-bold text-primary">{{ m.month }}</td>
+                <td class="text-end">{{ m.scheduled_inflow|floatformat:2|intcomma }}</td>
+                <td class="text-end text-success">{{ m.collected_inflow|floatformat:2|intcomma }}</td>
+                <td class="text-end fw-semibold">{{ m.expected_remaining_inflow|floatformat:2|intcomma }}</td>
+                <td class="text-end text-info">{{ m.cheque_backed_inflow|floatformat:2|intcomma }}</td>
+                <td class="text-end text-warning">{{ m.unbacked_inflow|floatformat:2|intcomma }}</td>
+                <td class="text-end text-danger">{{ m.contractor_outflow|floatformat:2|intcomma }}</td>
+                <td class="text-end pe-3 fw-bold {% if m.net_liquidity >= 0 %}text-success{% else %}text-danger{% endif %}">
                   {{ m.net_liquidity|floatformat:2|intcomma }}
                 </td>
               </tr>
@@ -197,21 +197,21 @@
             <tbody>
               {% for row in installments_page %}
               <tr>
-                <td class="ps-3 font-monospace fw-bold">{{ row.due_date|date:"Y-m-d" }}</td>
+                <td class="ps-3 fw-bold">{{ row.due_date|date:"Y-m-d" }}</td>
                 <td>
-                  <a href="{% url 'real_estate:contract_detail' pk=row.contract.pk %}" class="fw-bold text-primary text-decoration-none font-monospace">
+                  <a href="{% url 'real_estate:contract_detail' pk=row.contract.pk %}" class="fw-bold text-primary text-decoration-none">
                     {{ row.contract.contract_number }}
                   </a>
-                  <span class="badge bg-light text-dark border ms-1 font-monospace">{{ row.unit.unit_code }}</span>
+                  <span class="badge bg-light text-dark border ms-1">{{ row.unit.unit_code }}</span>
                 </td>
                 <td class="fw-semibold">{{ row.customer.name }}</td>
-                <td class="text-center font-monospace">#{{ row.item.installment_number }}</td>
-                <td class="text-end font-monospace">{{ row.total_amount|floatformat:2|intcomma }}</td>
-                <td class="text-end font-monospace text-success">{{ row.paid_amount|floatformat:2|intcomma }}</td>
-                <td class="text-end font-monospace fw-bold {% if row.remaining_amount > 0 %}text-danger{% else %}text-muted{% endif %}">
+                <td class="text-center">#{{ row.item.installment_number }}</td>
+                <td class="text-end">{{ row.total_amount|floatformat:2|intcomma }}</td>
+                <td class="text-end text-success">{{ row.paid_amount|floatformat:2|intcomma }}</td>
+                <td class="text-end fw-bold {% if row.remaining_amount > 0 %}text-danger{% else %}text-muted{% endif %}">
                   {{ row.remaining_amount|floatformat:2|intcomma }}
                 </td>
-                <td class="text-end font-monospace text-info">{{ row.cheque_backed_amount|floatformat:2|intcomma }}</td>
+                <td class="text-end text-info">{{ row.cheque_backed_amount|floatformat:2|intcomma }}</td>
                 <td class="text-center pe-3">
                   {% if row.remaining_amount == 0 %}
                     <span class="badge bg-success">{% trans "مسدد بالكامل" %}</span>

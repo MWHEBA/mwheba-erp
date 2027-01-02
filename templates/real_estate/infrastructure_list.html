@@ -115,7 +115,7 @@
             <tbody>
               {% for asset in assets %}
               <tr>
-                <td class="ps-3 fw-bold font-monospace text-primary">{{ asset.code }}</td>
+                <td class="ps-3 fw-bold text-primary">{{ asset.code }}</td>
                 <td>
                   <div class="fw-semibold">{{ asset.name }}</div>
                   <small class="text-muted">{{ asset.compound_name|default:"-" }}</small>
@@ -161,7 +161,7 @@
             <tbody>
               {% for app in recent_apportionments %}
               <tr class="clickable-row" data-href="{% url 'real_estate:infrastructure_apportionment_detail' app.pk %}" role="button">
-                <td class="ps-3 fw-bold font-monospace text-primary">{{ app.apportionment_number }}</td>
+                <td class="ps-3 fw-bold text-primary">{{ app.apportionment_number }}</td>
                 <td>{{ app.infrastructure_asset.name }}</td>
                 <td>{{ app.get_allocation_basis_display }}</td>
                 <td class="fw-bold">{{ app.total_apportioned_amount|floatformat:2|intcomma }}</td>

@@ -27,7 +27,7 @@
             <div class="row g-3">
               <div class="col-6 col-md-4">
                 <span class="text-muted d-block small mb-1">{% trans "رقم الاستمارة" %}</span>
-                <span class="fs-5 fw-bold font-monospace text-primary">{{ booking.booking_number }}</span>
+                <span class="fs-5 fw-bold text-primary">{{ booking.booking_number }}</span>
               </div>
               <div class="col-6 col-md-4">
                 <span class="text-muted d-block small mb-1">{% trans "تاريخ الحجز" %}</span>
@@ -54,7 +54,7 @@
               </div>
               <div class="col-6 col-md-4">
                 <span class="text-muted d-block small mb-1">{% trans "المشروع والوحدة" %}</span>
-                <a href="{% url 'real_estate:unit_detail' pk=booking.unit.id %}" class="fw-bold font-monospace text-primary text-decoration-none">
+                <a href="{% url 'real_estate:unit_detail' pk=booking.unit.id %}" class="fw-bold text-primary text-decoration-none">
                   {{ booking.unit.unit_code }}
                 </a>
                 <small class="text-muted d-block">{{ booking.unit.project.name }}</small>
@@ -74,7 +74,7 @@
               <div class="col-6 col-md-4">
                 <span class="text-muted d-block small mb-1">{% trans "القيد المحاسبي المرتبط" %}</span>
                 {% if booking.journal_entry %}
-                <span class="badge bg-light text-primary border font-monospace">#{{ booking.journal_entry.id }}</span>
+                <span class="badge bg-light text-primary border">#{{ booking.journal_entry.id }}</span>
                 {% else %}
                 <span class="text-muted small">{% trans "لا يوجد قيد مرتبط" %}</span>
                 {% endif %}
@@ -98,14 +98,14 @@
                 <span class="text-muted d-block small mb-1">{% trans "بايكة الجراج" %}</span>
                 <span class="fw-bold text-dark">{{ booking.parking_slot_code|default:"-" }}</span>
                 {% if booking.parking_slot_price > 0 %}
-                <small class="text-muted d-block font-monospace">({{ booking.parking_slot_price|floatformat:2|intcomma }} {{ booking.currency.code|default:"EGP" }})</small>
+                <small class="text-muted d-block">({{ booking.parking_slot_price|floatformat:2|intcomma }} {{ booking.currency.code|default:"EGP" }})</small>
                 {% endif %}
               </div>
               <div class="col-6 col-md-3">
                 <span class="text-muted d-block small mb-1">{% trans "المخزن السريع" %}</span>
                 <span class="fw-bold text-dark">{{ booking.storage_locker_code|default:"-" }}</span>
                 {% if booking.storage_locker_price > 0 %}
-                <small class="text-muted d-block font-monospace">({{ booking.storage_locker_price|floatformat:2|intcomma }} {{ booking.currency.code|default:"EGP" }})</small>
+                <small class="text-muted d-block">({{ booking.storage_locker_price|floatformat:2|intcomma }} {{ booking.currency.code|default:"EGP" }})</small>
                 {% endif %}
               </div>
               <div class="col-6 col-md-3">
@@ -304,23 +304,23 @@
               </div>
               <div class="d-flex justify-content-between mb-1">
                 <span class="text-muted">{% trans "رقم التسوية:" %}</span>
-                <span class="font-monospace fw-bold">{{ settlement.settlement_number }}</span>
+                <span class="fw-bold">{{ settlement.settlement_number }}</span>
               </div>
               <div class="d-flex justify-content-between mb-1">
                 <span class="text-muted">{% trans "صافي المستحق:" %}</span>
-                <span class="font-monospace fw-bold">{{ settlement.net_refundable_amount }} {{ settlement.currency.code }}</span>
+                <span class="fw-bold">{{ settlement.net_refundable_amount }} {{ settlement.currency.code }}</span>
               </div>
               <div class="d-flex justify-content-between mb-1">
                 <span class="text-muted">{% trans "المحجوز بأدوات صرف:" %}</span>
-                <span class="font-monospace">{{ settlement.committed_amount }} {{ settlement.currency.code }}</span>
+                <span>{{ settlement.committed_amount }} {{ settlement.currency.code }}</span>
               </div>
               <div class="d-flex justify-content-between mb-1">
                 <span class="text-muted">{% trans "المنصرف والمسيل:" %}</span>
-                <span class="font-monospace text-success">{{ settlement.cleared_amount }} {{ settlement.currency.code }}</span>
+                <span class="text-success">{{ settlement.cleared_amount }} {{ settlement.currency.code }}</span>
               </div>
               <div class="d-flex justify-content-between pt-1 border-top mt-1">
                 <span class="fw-bold text-dark">{% trans "المتبقي المتاح:" %}</span>
-                <span class="font-monospace fw-bold text-primary">{{ settlement.remaining_disbursable_amount }} {{ settlement.currency.code }}</span>
+                <span class="fw-bold text-primary">{{ settlement.remaining_disbursable_amount }} {{ settlement.currency.code }}</span>
               </div>
             </div>
             {% endif %}

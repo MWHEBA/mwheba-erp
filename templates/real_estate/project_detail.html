@@ -81,7 +81,7 @@
             <div class="row g-3">
               <div class="col-12 col-md-4">
                 <span class="text-muted d-block small mb-1">{% trans "كود المشروع" %}</span>
-                <span class="fw-bold font-monospace text-primary fs-5">{{ project.code }}</span>
+                <span class="fw-bold text-primary fs-5">{{ project.code }}</span>
               </div>
               <div class="col-12 col-md-4">
                 <span class="text-muted d-block small mb-1">{% trans "نوع المشروع" %}</span>
@@ -200,7 +200,7 @@
             <tbody>
               {% for unit in recent_units %}
               <tr class="clickable-row" data-href="{% url 'real_estate:unit_detail' pk=unit.id %}" style="cursor: pointer;">
-                <td class="ps-3 fw-bold font-monospace text-primary">{{ unit.unit_code }}</td>
+                <td class="ps-3 fw-bold text-primary">{{ unit.unit_code }}</td>
                 <td>{{ unit.block.name|default:"-" }}</td>
                 <td>{{ unit.floor.name|default:unit.floor.floor_number }}</td>
                 <td><span class="badge bg-light text-dark border">{{ unit.get_unit_type_display }}</span></td>
@@ -436,7 +436,7 @@ document.addEventListener('DOMContentLoaded', function() {
         <div class="modal-body p-4">
           <div class="mb-3">
             <label for="block_code" class="form-label fw-semibold text-dark">{% trans "كود البلوك" %} <span class="text-danger">*</span></label>
-            <input type="text" name="code" id="block_code" class="form-control font-monospace" placeholder="BLK-B" required>
+            <input type="text" name="code" id="block_code" class="form-control" placeholder="BLK-B" required>
           </div>
           <div class="mb-3">
             <label for="block_name" class="form-label fw-semibold text-dark">{% trans "اسم البلوك / المبنى" %} <span class="text-danger">*</span></label>

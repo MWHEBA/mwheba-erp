@@ -141,7 +141,7 @@
             <tbody>
               {% for h in receipts %}
               <tr class="clickable-row" role="button" onclick="window.location.href='{% url 'real_estate:handover_detail' pk=h.pk %}'">
-                <td class="ps-3 fw-bold text-primary font-monospace">{{ h.receipt_number|default:"-" }}</td>
+                <td class="ps-3 fw-bold text-primary">{{ h.receipt_number|default:"-" }}</td>
                 <td>
                   <span class="fw-bold">{{ h.contract.unit.unit_code }}</span>
                   <div class="small text-muted">{{ h.contract.unit.project.name }}</div>

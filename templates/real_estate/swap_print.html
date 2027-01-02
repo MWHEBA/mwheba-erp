@@ -55,7 +55,7 @@
     <div class="col-4 text-end">
       <div class="border p-2 text-center rounded bg-light">
         <small class="d-block text-muted">كود التوثيق الرقمي</small>
-        <span class="font-monospace fw-bold text-primary">{{ verification_token }}</span>
+        <span class="fw-bold text-primary">{{ verification_token }}</span>
       </div>
     </div>
   </div>
@@ -65,7 +65,7 @@
     <h4 class="fw-bold text-decoration-underline mb-2">محضر استبدال وحدة عقارية — رقم ({{ swap.swap_number }})</h4>
     <p class="text-muted small mb-0">
       تاريخ المحضر: <strong>{{ swap.swap_date|date:"Y-m-d" }}</strong> |
-      العقد الأصلي: <strong class="font-monospace">{{ swap.contract.contract_number }}</strong> |
+      العقد الأصلي: <strong>{{ swap.contract.contract_number }}</strong> |
       حالة المحضر: <span class="badge bg-secondary">{{ swap.get_status_display }}</span>
     </p>
   </div>
@@ -97,8 +97,8 @@
       <tbody>
         <tr>
           <td class="fw-semibold">كود الوحدة</td>
-          <td class="text-center font-monospace fw-bold text-secondary">{{ swap.old_unit.unit_code }}</td>
-          <td class="text-center font-monospace fw-bold text-primary">{{ swap.new_unit.unit_code }}</td>
+          <td class="text-center fw-bold text-secondary">{{ swap.old_unit.unit_code }}</td>
+          <td class="text-center fw-bold text-primary">{{ swap.new_unit.unit_code }}</td>
         </tr>
         <tr>
           <td class="fw-semibold">المشروع العقاري</td>
@@ -107,13 +107,13 @@
         </tr>
         <tr>
           <td class="fw-semibold">المساحة الإجمالية</td>
-          <td class="text-center font-monospace">{{ swap.old_unit.gross_area|floatformat:2 }} م²</td>
-          <td class="text-center font-monospace">{{ swap.new_unit.gross_area|floatformat:2 }} م²</td>
+          <td class="text-center">{{ swap.old_unit.gross_area|floatformat:2 }} م²</td>
+          <td class="text-center">{{ swap.new_unit.gross_area|floatformat:2 }} م²</td>
         </tr>
         <tr>
           <td class="fw-semibold">القيمة التعاقدية للوحدة</td>
-          <td class="text-center font-monospace fw-bold">{{ swap.old_unit_price|floatformat:2|intcomma }}</td>
-          <td class="text-center font-monospace fw-bold text-success">{{ swap.new_unit_price|floatformat:2|intcomma }}</td>
+          <td class="text-center fw-bold">{{ swap.old_unit_price|floatformat:2|intcomma }}</td>
+          <td class="text-center fw-bold text-success">{{ swap.new_unit_price|floatformat:2|intcomma }}</td>
         </tr>
       </tbody>
     </table>
@@ -132,7 +132,7 @@
         </tr>
       </thead>
       <tbody>
-        <tr class="text-center font-monospace fw-bold">
+        <tr class="text-center fw-bold">
           <td>{{ swap.old_unit_price|floatformat:2|intcomma }}</td>
           <td>{{ swap.new_unit_price|floatformat:2|intcomma }}</td>
           <td class="text-primary">{{ swap.price_difference|floatformat:2|intcomma }}</td>
@@ -159,10 +159,10 @@
       <tbody>
         {% for item in installment_items %}
         <tr>
-          <td class="text-center font-monospace">{{ item.installment_number }}</td>
-          <td class="font-monospace">{{ item.due_date|date:"Y-m-d" }}</td>
-          <td class="text-end font-monospace fw-bold">{{ item.total_amount|floatformat:2|intcomma }}</td>
-          <td class="text-end font-monospace text-success">{{ item.paid_amount|floatformat:2|intcomma }}</td>
+          <td class="text-center">{{ item.installment_number }}</td>
+          <td>{{ item.due_date|date:"Y-m-d" }}</td>
+          <td class="text-end fw-bold">{{ item.total_amount|floatformat:2|intcomma }}</td>
+          <td class="text-end text-success">{{ item.paid_amount|floatformat:2|intcomma }}</td>
           <td class="text-center small">{{ item.get_cash_status_display }}</td>
         </tr>
         {% endfor %}
@@ -174,7 +174,7 @@
   </div>
 
   <!-- Digital Verification Seal -->
-  <div class="border rounded p-2 bg-light text-center font-monospace small mb-4">
+  <div class="border rounded p-2 bg-light text-center small mb-4">
     <div class="text-muted">بصمة التوثيق الرقمي لمحضر الاستبدال (SHA-256 Swap Protocol Seal)</div>
     <strong class="text-dark">{{ verification_hash }}</strong>
   </div>

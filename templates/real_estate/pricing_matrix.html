@@ -314,7 +314,7 @@ document.addEventListener('DOMContentLoaded', function() {
       const units = rep.units || [];
       previewTbody.innerHTML = units.map(u => `
         <tr>
-          <td class="font-monospace fw-bold">${u.unit_code}</td>
+          <td class="fw-bold">${u.unit_code}</td>
           <td>${u.floor}</td>
           <td>${formatMoney(u.old_meter_price)}</td>
           <td class="fw-bold text-primary">${formatMoney(u.new_meter_price)}</td>

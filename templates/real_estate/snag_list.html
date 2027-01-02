@@ -151,7 +151,7 @@
             <tbody>
               {% for s in snags %}
               <tr>
-                <td class="ps-3 fw-bold text-primary font-monospace small">{{ s.snag_code }}</td>
+                <td class="ps-3 fw-bold text-primary small">{{ s.snag_code }}</td>
                 <td>
                   <span class="fw-bold">{{ s.unit.unit_code }}</span>
                   <div class="small text-muted">{{ s.unit.project.name }}</div>
@@ -315,7 +315,7 @@
         </div>
         <div class="modal-body p-4">
           <div class="alert alert-light border mb-3 small">
-            <div>{% trans "كود الملاحظة:" %} <strong id="modalSnagCode" class="text-primary font-monospace"></strong></div>
+            <div>{% trans "كود الملاحظة:" %} <strong id="modalSnagCode" class="text-primary"></strong></div>
             <div>{% trans "موقع الملاحظة:" %} <strong id="modalSnagLocation" class="text-dark"></strong></div>
           </div>
           <div class="mb-3">
@@ -348,7 +348,7 @@
         </div>
         <div class="modal-body p-4">
           <div class="alert alert-light border mb-3 small">
-            <div>{% trans "كود الملاحظة:" %} <strong id="bcSnagCode" class="text-primary font-monospace"></strong></div>
+            <div>{% trans "كود الملاحظة:" %} <strong id="bcSnagCode" class="text-primary"></strong></div>
             <div>{% trans "المقاول المحمل عليه:" %} <strong id="bcContractorName" class="text-dark"></strong></div>
           </div>
 

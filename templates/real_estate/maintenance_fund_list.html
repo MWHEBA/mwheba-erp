@@ -146,7 +146,7 @@
             <tbody>
               {% for op in operations %}
               <tr>
-                <td class="ps-3 fw-bold text-primary font-monospace">{{ op.operation_number }}</td>
+                <td class="ps-3 fw-bold text-primary">{{ op.operation_number }}</td>
                 <td>{{ op.subledger.project.name }}</td>
                 <td>
                   {% if op.operation_type == 'DEPOSIT_COLLECTION' or op.operation_type == 'ESCROW_COLLECTION' %}
@@ -169,14 +169,14 @@
                 <td class="small text-dark" style="max-width: 250px;">
                   <div class="text-truncate" title="{{ op.description }}">{{ op.description }}</div>
                   {% if op.bank_certificate_number %}
-                  <div class="small text-muted font-monospace">شهادة: {{ op.bank_certificate_number }}</div>
+                  <div class="small text-muted">شهادة: {{ op.bank_certificate_number }}</div>
                   {% endif %}
                 </td>
                 <td class="small">{{ op.operation_date|date:"Y-m-d" }}</td>
                 <td class="text-end fw-bold text-dark">{{ op.amount|floatformat:2|intcomma }} <small class="text-muted">ج.م</small></td>
                 <td class="text-center">
                   {% if op.journal_entry %}
-                  <span class="badge bg-light text-dark border font-monospace">{{ op.journal_entry.number }}</span>
+                  <span class="badge bg-light text-dark border">{{ op.journal_entry.number }}</span>
                   {% else %}
                   <span class="text-muted small">-</span>
                   {% endif %}

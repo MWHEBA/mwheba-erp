@@ -151,7 +151,7 @@
             <tbody>
               {% for t in tickets %}
               <tr class="clickable-row" role="button" onclick="window.location.href='{% url 'real_estate:warranty_detail' pk=t.pk %}'">
-                <td class="ps-3 fw-bold text-primary font-monospace">{{ t.ticket_number }}</td>
+                <td class="ps-3 fw-bold text-primary">{{ t.ticket_number }}</td>
                 <td>
                   <span class="fw-bold">{{ t.unit.unit_code }}</span>
                   <div class="small text-muted">{{ t.customer.name }}</div>

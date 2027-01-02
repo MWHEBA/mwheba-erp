@@ -87,7 +87,7 @@
             <h6 class="mb-0 fw-bold text-dark">
               <i class="fas fa-history text-warning me-2"></i>{% trans "الوحدة الحالية / السابقة" %}
             </h6>
-            <span class="badge bg-secondary font-monospace">{{ swap.old_unit.unit_code }}</span>
+            <span class="badge bg-secondary">{{ swap.old_unit.unit_code }}</span>
           </div>
           <div class="card-body p-4">
             <ul class="list-group list-group-flush">
@@ -105,7 +105,7 @@
               </li>
               <li class="list-group-item px-0 d-flex justify-content-between align-items-center">
                 <span class="text-muted">{% trans "سعر التعاقد القديم:" %}</span>
-                <span class="fw-bold font-monospace text-primary fs-6">{{ swap.old_unit_price|floatformat:2|intcomma }} ج.م</span>
+                <span class="fw-bold text-primary fs-6">{{ swap.old_unit_price|floatformat:2|intcomma }} ج.م</span>
               </li>
               <li class="list-group-item px-0 d-flex justify-content-between align-items-center">
                 <span class="text-muted">{% trans "حالة الوحدة حالياً:" %}</span>
@@ -125,7 +125,7 @@
             <h6 class="mb-0 fw-bold text-dark">
               <i class="fas fa-door-open text-success me-2"></i>{% trans "الوحدة البديلة الجديدة (المستهدفة)" %}
             </h6>
-            <span class="badge bg-success font-monospace">{{ swap.new_unit.unit_code }}</span>
+            <span class="badge bg-success">{{ swap.new_unit.unit_code }}</span>
           </div>
           <div class="card-body p-4">
             <ul class="list-group list-group-flush">
@@ -143,7 +143,7 @@
               </li>
               <li class="list-group-item px-0 d-flex justify-content-between align-items-center">
                 <span class="text-muted">{% trans "سعر الوحدة الجديدة:" %}</span>
-                <span class="fw-bold font-monospace text-success fs-6">{{ swap.new_unit_price|floatformat:2|intcomma }} ج.م</span>
+                <span class="fw-bold text-success fs-6">{{ swap.new_unit_price|floatformat:2|intcomma }} ج.م</span>
               </li>
               <li class="list-group-item px-0 d-flex justify-content-between align-items-center">
                 <span class="text-muted">{% trans "حالة الوحدة حالياً:" %}</span>
@@ -181,7 +181,7 @@
             </div>
             <div class="mb-2">
               <span class="text-muted small d-block">{% trans "رقم العقد" %}</span>
-              <a href="{% url 'real_estate:contract_detail' pk=swap.contract.pk %}" class="fw-bold font-monospace text-primary">
+              <a href="{% url 'real_estate:contract_detail' pk=swap.contract.pk %}" class="fw-bold text-primary">
                 {{ swap.contract.contract_number }} <i class="fas fa-external-link-alt small ms-1"></i>
               </a>
             </div>
@@ -204,21 +204,21 @@
                 <tbody>
                   <tr>
                     <td class="text-muted bg-light" style="width: 50%;">{% trans "سعر الوحدة القديمة" %}</td>
-                    <td class="text-end font-monospace">{{ swap.old_unit_price|floatformat:2|intcomma }} ج.م</td>
+                    <td class="text-end">{{ swap.old_unit_price|floatformat:2|intcomma }} ج.م</td>
                   </tr>
                   <tr>
                     <td class="text-muted bg-light">{% trans "سعر الوحدة الجديدة" %}</td>
-                    <td class="text-end font-monospace fw-bold text-success">{{ swap.new_unit_price|floatformat:2|intcomma }} ج.م</td>
+                    <td class="text-end fw-bold text-success">{{ swap.new_unit_price|floatformat:2|intcomma }} ج.م</td>
                   </tr>
                   <tr>
                     <td class="text-muted bg-light">{% trans "صافي فارق السعر" %}</td>
-                    <td class="text-end font-monospace fw-bold {% if swap.price_difference > 0 %}text-danger{% elif swap.price_difference < 0 %}text-success{% else %}text-muted{% endif %}">
+                    <td class="text-end fw-bold {% if swap.price_difference > 0 %}text-danger{% elif swap.price_difference < 0 %}text-success{% else %}text-muted{% endif %}">
                       {% if swap.price_difference > 0 %}+{% endif %}{{ swap.price_difference|floatformat:2|intcomma }} ج.م
                     </td>
                   </tr>
                   <tr>
                     <td class="text-muted bg-light">{% trans "المصاريف الإدارية المقررة" %}</td>
-                    <td class="text-end font-monospace text-muted">{{ swap.administrative_fee|floatformat:2|intcomma }} ج.م</td>
+                    <td class="text-end text-muted">{{ swap.administrative_fee|floatformat:2|intcomma }} ج.م</td>
                   </tr>
                 </tbody>
               </table>
@@ -255,7 +255,7 @@
         <div class="modal-body p-4">
           <p class="mb-3 text-dark">
             {% trans "هل أنت متأكد من رغبتك في تنفيذ محضر الاستبدال" %}
-            <strong class="font-monospace text-primary">{{ swap.swap_number }}</strong>؟
+            <strong class="text-primary">{{ swap.swap_number }}</strong>؟
           </p>
           <div class="alert alert-warning small mb-0">
             <h6 class="fw-bold mb-2"><i class="fas fa-sync-alt me-1"></i>{% trans "الإجراءات التلقائية التي ستنفذ ذرياً:" %}</h6>

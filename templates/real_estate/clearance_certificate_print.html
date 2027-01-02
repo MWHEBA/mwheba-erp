@@ -63,7 +63,7 @@
     <div class="col-4 text-end">
       <div class="border p-2 text-center rounded bg-light">
         <small class="d-block text-muted">كود التوثيق الرقمي</small>
-        <span class="font-monospace fw-bold text-primary">{{ cert.verification_code|default:"CLR-VERIFIED" }}</span>
+        <span class="fw-bold text-primary">{{ cert.verification_code|default:"CLR-VERIFIED" }}</span>
       </div>
     </div>
   </div>
@@ -80,9 +80,9 @@
       تشهد <strong>شركة موهبة للاستثمار والتطوير العقاري</strong> بأن العميل الموقر / 
       <strong class="text-primary">{{ contract.customer.name }}</strong> (كود العميل: <code>{{ contract.customer.code }}</code>)، 
       قد قام بسداد كامل الالتزامات المالية والتعاقدية المستحقة عليه للوحدة العقارية كود: 
-      <strong class="text-primary font-monospace">{{ contract.unit.unit_code }}</strong> 
+      <strong class="text-primary">{{ contract.unit.unit_code }}</strong> 
       الكائنة بمشروع <strong>{{ contract.project.name }}</strong> بموجب عقد البيع رقم: 
-      <strong class="font-monospace text-dark">{{ contract.contract_number }}</strong>.
+      <strong class="text-dark">{{ contract.contract_number }}</strong>.
     </p>
     <p class="mb-0 text-muted" style="line-height: 1.7;">
       وبناءً عليه، تفيد الشركة بأن ذمة العميل المذكور أصبحت بريئة براءة تامة ونهائية من أي مستحقات أو أقساط أو فوائد تأخير تتعلق بالوحدة المشار إليها حتى تاريخ صدور هذه الشهادة.
@@ -105,7 +105,7 @@
         <td class="fw-semibold">{% trans "إجمالي قيمة العقد والأقساط" %}</td>
         <td class="text-end fw-bold">{{ contract.final_contract_price|floatformat:2|intcomma }}</td>
         <td class="text-end text-success fw-bold">{{ contract.final_contract_price|floatformat:2|intcomma }}</td>
-        <td class="text-end font-monospace">0.00</td>
+        <td class="text-end">0.00</td>
         <td class="text-center text-success fw-bold">{% trans "براءة ذمة تامة" %}</td>
       </tr>
     </tbody>

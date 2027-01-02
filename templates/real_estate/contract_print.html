@@ -56,7 +56,7 @@
     <div class="col-4 text-end">
       <div class="border p-2 text-center rounded bg-light">
         <small class="d-block text-muted">كود التوثيق الرقمي</small>
-        <span class="font-monospace fw-bold text-primary">{{ verification_token }}</span>
+        <span class="fw-bold text-primary">{{ verification_token }}</span>
       </div>
     </div>
   </div>
@@ -82,7 +82,7 @@
         <strong>الطرف الثاني (المشتري الأصيل):</strong>
         <div class="mt-1">
           السيد / <strong>{{ contract.customer.name }}</strong> (كود العميل: <code>{{ contract.customer.code }}</code>)
-          {% if contract.customer.phone %} — هاتف: <span class="font-monospace">{{ contract.customer.phone }}</span>{% endif %}
+          {% if contract.customer.phone %} — هاتف: <span>{{ contract.customer.phone }}</span>{% endif %}
         </div>
       </div>
     </div>
@@ -104,7 +104,7 @@
           {% for co in co_owners %}
           <tr>
             <td class="fw-semibold">{{ co.co_owner.name }}</td>
-            <td class="text-center font-monospace">{{ co.share_percentage|floatformat:2 }}%</td>
+            <td class="text-center">{{ co.share_percentage|floatformat:2 }}%</td>
             <td class="text-center">
               {% if co.representation_capacity %}
                 {{ co.representation_capacity }}
@@ -114,7 +114,7 @@
                 شريك على المشاع
               {% endif %}
             </td>
-            <td class="text-center font-monospace">
+            <td class="text-center">
               {{ co.power_of_attorney_number|default:"-" }}
             </td>
             <td class="text-center">
@@ -137,7 +137,7 @@
           <th class="bg-light" style="width: 20%;">اسم المشروع</th>
           <td style="width: 30%;" class="fw-bold">{{ contract.unit.project.name }} ({{ contract.unit.project.code }})</td>
           <th class="bg-light" style="width: 20%;">كود الوحدة العقارية</th>
-          <td style="width: 30%;" class="font-monospace fw-bold text-primary">{{ contract.unit.unit_code }}</td>
+          <td style="width: 30%;" class="fw-bold text-primary">{{ contract.unit.unit_code }}</td>
         </tr>
         <tr>
           <th class="bg-light">العمارة / الطابق</th>
@@ -153,13 +153,13 @@
         </tr>
         <tr>
           <th class="bg-light">المساحة الإجمالية</th>
-          <td class="font-monospace">{{ contract.unit.gross_area|floatformat:2 }} م²</td>
+          <td>{{ contract.unit.gross_area|floatformat:2 }} م²</td>
           <th class="bg-light">المساحة الصافية</th>
-          <td class="font-monospace">{{ contract.unit.net_area|floatformat:2 }} م²</td>
+          <td>{{ contract.unit.net_area|floatformat:2 }} م²</td>
         </tr>
         <tr>
           <th class="bg-light">تاريخ التسليم المتوقع</th>
-          <td class="font-monospace">{{ contract.delivery_date|date:"Y-m-d"|default:"وفق الجدول الزمني للمشروع" }}</td>
+          <td>{{ contract.delivery_date|date:"Y-m-d"|default:"وفق الجدول الزمني للمشروع" }}</td>
           <th class="bg-light">عدد الغرف / الحمامات</th>
           <td>{{ contract.unit.bedrooms }} غرف / {{ contract.unit.bathrooms }} حمام</td>
         </tr>
@@ -182,34 +182,34 @@
       <tbody>
         <tr>
           <td class="fw-semibold">بايكة الجراج (Parking Slot)</td>
-          <td class="text-center font-monospace">{{ contract.parking_slot_code|default:"غير مشمولة" }}</td>
-          <td class="text-end font-monospace">{{ contract.parking_slot_price|floatformat:2|intcomma }} {{ contract.currency.code|default:"" }}</td>
+          <td class="text-center">{{ contract.parking_slot_code|default:"غير مشمولة" }}</td>
+          <td class="text-end">{{ contract.parking_slot_price|floatformat:2|intcomma }} {{ contract.currency.code|default:"" }}</td>
           <td class="small text-muted">تخصيص انتفاع حصري وفق اللائحة العقارية للمشروع</td>
         </tr>
         <tr>
           <td class="fw-semibold">المخزن السريع (Storage Locker)</td>
-          <td class="text-center font-monospace">{{ contract.storage_locker_code|default:"غير مشمول" }}</td>
-          <td class="text-end font-monospace">{{ contract.storage_locker_price|floatformat:2|intcomma }} {{ contract.currency.code|default:"" }}</td>
+          <td class="text-center">{{ contract.storage_locker_code|default:"غير مشمول" }}</td>
+          <td class="text-end">{{ contract.storage_locker_price|floatformat:2|intcomma }} {{ contract.currency.code|default:"" }}</td>
           <td class="small text-muted">ملحق تخزين مخصص ومقيد بالرسم الهندسي</td>
         </tr>
         <tr>
           <td class="fw-semibold">باقة وأعمال التشطيب</td>
-          <td class="text-center font-monospace">{{ contract.get_contract_tax_structure_display }}</td>
-          <td class="text-end font-monospace">{{ contract.finishing_total_amount|floatformat:2|intcomma }} {{ contract.currency.code|default:"" }}</td>
+          <td class="text-center">{{ contract.get_contract_tax_structure_display }}</td>
+          <td class="text-end">{{ contract.finishing_total_amount|floatformat:2|intcomma }} {{ contract.currency.code|default:"" }}</td>
           <td class="small text-muted">
             {% if contract.finishing_meter_rate > 0 %}بسعر متر {{ contract.finishing_meter_rate|floatformat:2|intcomma }} {{ contract.currency.code|default:"" }}{% else %}شاملة أو عظم{% endif %}
           </td>
         </tr>
         <tr>
           <td class="fw-semibold">أمانة مقايسات وعدادات المرافق</td>
-          <td class="text-center font-monospace">حساب مقايسات المرافق</td>
-          <td class="text-end font-monospace fw-bold text-primary">{{ contract.utilities_deposit_amount|floatformat:2|intcomma }} {{ contract.currency.code|default:"" }}</td>
+          <td class="text-center">حساب مقايسات المرافق</td>
+          <td class="text-end fw-bold text-primary">{{ contract.utilities_deposit_amount|floatformat:2|intcomma }} {{ contract.currency.code|default:"" }}</td>
           <td class="small text-muted">أمانة مخصصة لتركيب عدادات الكهرباء والمياه والغاز والمقايسات</td>
         </tr>
         <tr>
           <td class="fw-semibold">وديعة الصيانة الدورية للأجزاء المشتركة</td>
-          <td class="text-center font-monospace">حساب ضمان الصيانة</td>
-          <td class="text-end font-monospace fw-bold text-primary">{{ contract.maintenance_deposit_amount|floatformat:2|intcomma }} {{ contract.currency.code|default:"" }}</td>
+          <td class="text-center">حساب ضمان الصيانة</td>
+          <td class="text-end fw-bold text-primary">{{ contract.maintenance_deposit_amount|floatformat:2|intcomma }} {{ contract.currency.code|default:"" }}</td>
           <td class="small text-muted">وديعة مستديمة مخصصة لإدارة وصيانة مرافق العقار المشتركة وفق اللائحة</td>
         </tr>
       </tbody>
@@ -229,7 +229,7 @@
         </tr>
       </thead>
       <tbody>
-        <tr class="text-center font-monospace fw-bold">
+        <tr class="text-center fw-bold">
           <td class="text-dark fs-6">{{ contract.final_contract_price|floatformat:2|intcomma }}</td>
           <td class="text-success">{{ contract.down_payment|floatformat:2|intcomma }}</td>
           <td class="text-primary">
@@ -262,10 +262,10 @@
       <tbody>
         {% for item in installment_items %}
         <tr>
-          <td class="text-center font-monospace">{{ item.installment_number }}</td>
-          <td class="font-monospace">{{ item.due_date|date:"Y-m-d" }}</td>
-          <td class="text-end font-monospace fw-bold">{{ item.total_amount|floatformat:2|intcomma }}</td>
-          <td class="text-end font-monospace text-success">{{ item.paid_amount|floatformat:2|intcomma }}</td>
+          <td class="text-center">{{ item.installment_number }}</td>
+          <td>{{ item.due_date|date:"Y-m-d" }}</td>
+          <td class="text-end fw-bold">{{ item.total_amount|floatformat:2|intcomma }}</td>
+          <td class="text-end text-success">{{ item.paid_amount|floatformat:2|intcomma }}</td>
           <td class="text-center small">{{ item.get_cash_status_display }}</td>
         </tr>
         {% endfor %}
@@ -288,7 +288,7 @@
   </div>
 
   <!-- Digital Verification Seal -->
-  <div class="border rounded p-2 bg-light text-center font-monospace small mb-4">
+  <div class="border rounded p-2 bg-light text-center small mb-4">
     <div class="text-muted">بصمة التوثيق الرقمي المشفرة للعقد (SHA-256 Digital Seal)</div>
     <strong class="text-dark">{{ verification_hash }}</strong>
   </div>

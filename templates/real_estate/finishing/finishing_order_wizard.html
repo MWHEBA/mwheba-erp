@@ -161,7 +161,7 @@
               <div class="d-flex justify-content-between align-items-center bg-white border p-2 rounded">
                 <div>
                   <i class="fas fa-th text-info me-1"></i><span class="small fw-bold">{% trans "مسطح الأرضيات:" %}</span>
-                  <span class="badge bg-light text-dark font-monospace" id="outFloorArea">14.00 م²</span>
+                  <span class="badge bg-light text-dark" id="outFloorArea">14.00 م²</span>
                 </div>
                 <button type="button" class="btn btn-outline-info btn-sm py-0 px-2" onclick="applyCalculatedArea('floor')">
                   {% trans "تطبيق للأرضيات" %}
@@ -171,7 +171,7 @@
               <div class="d-flex justify-content-between align-items-center bg-white border p-2 rounded">
                 <div>
                   <i class="fas fa-brush text-primary me-1"></i><span class="small fw-bold">{% trans "صافي مسطح الحوائط:" %}</span>
-                  <span class="badge bg-light text-dark font-monospace" id="outWallsArea">39.86 م²</span>
+                  <span class="badge bg-light text-dark" id="outWallsArea">39.86 م²</span>
                 </div>
                 <button type="button" class="btn btn-outline-primary btn-sm py-0 px-2" onclick="applyCalculatedArea('walls')">
                   {% trans "تطبيق للحوائط" %}
@@ -181,7 +181,7 @@
               <div class="d-flex justify-content-between align-items-center bg-white border p-2 rounded">
                 <div>
                   <i class="fas fa-cloud text-secondary me-1"></i><span class="small fw-bold">{% trans "مسطح الأسقف:" %}</span>
-                  <span class="badge bg-light text-dark font-monospace" id="outCeilingArea">14.00 م²</span>
+                  <span class="badge bg-light text-dark" id="outCeilingArea">14.00 م²</span>
                 </div>
                 <button type="button" class="btn btn-outline-secondary btn-sm py-0 px-2" onclick="applyCalculatedArea('ceiling')">
                   {% trans "تطبيق للأسقف" %}
@@ -191,7 +191,7 @@
               <div class="d-flex justify-content-between align-items-center bg-white border p-2 rounded">
                 <div>
                   <i class="fas fa-arrows-alt-h text-warning me-1"></i><span class="small fw-bold">{% trans "محيط الفراغ (وزرات/كرانيش):" %}</span>
-                  <span class="badge bg-light text-dark font-monospace" id="outPerimeter">15.00 م.ط</span>
+                  <span class="badge bg-light text-dark" id="outPerimeter">15.00 م.ط</span>
                 </div>
                 <button type="button" class="btn btn-outline-warning btn-sm py-0 px-2 text-dark" onclick="applyCalculatedArea('perimeter')">
                   {% trans "تطبيق للوزرات" %}
@@ -316,7 +316,7 @@
           <h6 class="mb-0 fw-bold text-dark">
             <i class="fas fa-list-check text-primary me-2"></i>{% trans "جدول المقايسة المعمارية التراكمي" %}
           </h6>
-          <span class="badge bg-secondary font-monospace" id="itemsCountBadge">
+          <span class="badge bg-secondary" id="itemsCountBadge">
             {{ items|length }} {% trans "بنود مسجلة" %}
           </span>
         </div>
@@ -347,11 +347,11 @@
                     {% endif %}
                   </td>
                   <td><span class="badge bg-light text-secondary border small">{{ item.get_category_display }}</span></td>
-                  <td class="text-center font-monospace">{{ item.quantity }} <small>{{ item.measuring_unit }}</small></td>
+                  <td class="text-center">{{ item.quantity }} <small>{{ item.measuring_unit }}</small></td>
                   <td class="text-center small">{{ item.scrap_rate }}%</td>
-                  <td class="text-center font-monospace fw-bold">{{ item.gross_quantity }}</td>
-                  <td class="text-end font-monospace">{{ item.unit_selling_price|intcomma }}</td>
-                  <td class="text-end font-monospace fw-bold text-dark">{{ item.total_selling_price|intcomma }} ج.م</td>
+                  <td class="text-center fw-bold">{{ item.gross_quantity }}</td>
+                  <td class="text-end">{{ item.unit_selling_price|intcomma }}</td>
+                  <td class="text-end fw-bold text-dark">{{ item.total_selling_price|intcomma }} ج.م</td>
                   <td class="text-center">
                     <button type="button" class="btn btn-outline-danger btn-sm p-1" onclick="deleteItem({{ item.id }})" title="{% trans 'حذف البند' %}">
                       <i class="fas fa-trash-alt"></i>
@@ -374,7 +374,7 @@
         <div class="card-footer bg-light border-top p-3 d-flex justify-content-between align-items-center">
           <div>
             <span class="text-muted small">{% trans "الإجمالي التقديري الصافي:" %}</span>
-            <strong class="text-success fs-5 font-monospace ms-2" id="footerNetTotal">
+            <strong class="text-success fs-5 ms-2" id="footerNetTotal">
               {{ order.net_finishing_price|default:"0.00"|intcomma }} ج.م
             </strong>
           </div>
@@ -567,11 +567,11 @@ document.getElementById('addBoqItemForm').addEventListener('submit', function(e)
           ${item.supply_source === 'OWNER_SUPPLIED' ? '<span class="badge bg-info-subtle text-info border border-info" style="font-size: 0.65rem;">{% trans "خامات عميل" %}</span>' : ''}
         </td>
         <td><span class="badge bg-light text-secondary border small">${item.category_display}</span></td>
-        <td class="text-center font-monospace">${item.quantity} <small>${item.measuring_unit}</small></td>
+        <td class="text-center">${item.quantity} <small>${item.measuring_unit}</small></td>
         <td class="text-center small">${item.scrap_rate}%</td>
-        <td class="text-center font-monospace fw-bold">${item.gross_quantity}</td>
-        <td class="text-end font-monospace">${formatNumber(item.unit_selling_price)}</td>
-        <td class="text-end font-monospace fw-bold text-dark">${formatNumber(item.total_selling_price)} ج.م</td>
+        <td class="text-center fw-bold">${item.gross_quantity}</td>
+        <td class="text-end">${formatNumber(item.unit_selling_price)}</td>
+        <td class="text-end fw-bold text-dark">${formatNumber(item.total_selling_price)} ج.م</td>
         <td class="text-center">
           <button type="button" class="btn btn-outline-danger btn-sm p-1" onclick="deleteItem(${item.id})" title="{% trans 'حذف البند' %}">
             <i class="fas fa-trash-alt"></i>

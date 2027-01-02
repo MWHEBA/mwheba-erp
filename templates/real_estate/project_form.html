@@ -30,7 +30,7 @@
                   <label for="id_code" class="form-label fw-semibold text-dark">
                     {% trans "كود المشروع" %} <span class="text-danger">*</span>
                   </label>
-                  <input type="text" name="code" id="id_code" class="form-control text-uppercase font-monospace"
+                  <input type="text" name="code" id="id_code" class="form-control text-uppercase"
                          value="{{ project.code|default:'' }}" required placeholder="مثال: PRJ-01">
                   <small class="text-muted">{% trans "كود فريد يمثل المشروع في الحسابات والعقود" %}</small>
                 </div>

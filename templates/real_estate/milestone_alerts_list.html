@@ -150,11 +150,11 @@
             <tbody>
               {% for a in alerts %}
               <tr>
-                <td class="ps-3 font-monospace small text-muted">
+                <td class="ps-3 small text-muted">
                   {{ a.notified_at|date:"Y-m-d H:i" }}
                 </td>
                 <td>
-                  <a href="{% url 'real_estate:contract_detail' pk=a.contract.id %}" class="fw-bold font-monospace text-primary text-decoration-none">
+                  <a href="{% url 'real_estate:contract_detail' pk=a.contract.id %}" class="fw-bold text-primary text-decoration-none">
                     {{ a.contract.contract_number }}
                   </a>
                 </td>
@@ -167,7 +167,7 @@
                 </td>
                 <td>
                   <div class="fw-semibold text-dark">{{ a.milestone_activity.name }}</div>
-                  <small class="font-monospace text-muted">{{ a.milestone_activity.code }}</small>
+                  <small class="text-muted">{{ a.milestone_activity.code }}</small>
                 </td>
                 <td class="text-center">
                   <span class="badge bg-secondary-subtle text-secondary border">

@@ -64,7 +64,7 @@
     <div class="col-4 text-end">
       <div class="border p-2 text-center rounded bg-light">
         <small class="d-block text-muted">{% trans "رقم الملحق" %}</small>
-        <span class="font-monospace fw-bold text-primary">{{ endorsement.assignment_number }}</span>
+        <span class="fw-bold text-primary">{{ endorsement.assignment_number }}</span>
       </div>
     </div>
   </div>
@@ -88,9 +88,9 @@
     <tbody>
       <tr>
         <th class="table-light w-25">{% trans "رقم العقد الأصلي" %}</th>
-        <td class="font-monospace">{{ endorsement.contract.contract_number }}</td>
+        <td>{{ endorsement.contract.contract_number }}</td>
         <th class="table-light w-25">{% trans "كود الوحدة العقارية" %}</th>
-        <td class="font-monospace fw-bold text-primary">{{ endorsement.contract.unit.unit_code }}</td>
+        <td class="fw-bold text-primary">{{ endorsement.contract.unit.unit_code }}</td>
       </tr>
       <tr>
         <th class="table-light">{% trans "المتنازل (الطرف الأول)" %}</th>
@@ -118,7 +118,7 @@
       </tr>
     </thead>
     <tbody>
-      <tr class="font-monospace fw-bold">
+      <tr class="fw-bold">
         <td>{{ endorsement.original_contract_price|floatformat:2|intcomma }}</td>
         <td class="text-success">{{ endorsement.paid_amount_at_assignment|floatformat:2|intcomma }}</td>
         <td class="text-danger">{{ endorsement.remaining_balance_at_assignment|floatformat:2|intcomma }}</td>
@@ -131,13 +131,13 @@
   <!-- Legal Declaration -->
   <div class="section-heading">{% trans "ثالثاً: الإقرار القانوني بنقل الملكية" %}</div>
   <div class="p-3 bg-light rounded border small" style="line-height: 1.85;">
-    بموجب هذا الملحق الرسمي، يتنازل الطرف الأول (<strong>{{ endorsement.assignor_customer.name }}</strong>) تنازلاً نهائياً لا رجعة فيه عن كافة حقوقه والتزاماته التعاقدية الناشئة عن عقد البيع رقم (<strong class="font-monospace">{{ endorsement.contract.contract_number }}</strong>) للوحدة العقارية كود (<strong class="font-monospace">{{ endorsement.contract.unit.unit_code }}</strong>) لصالح الطرف الثاني (<strong>{{ endorsement.assignee_customer.name }}</strong>)، الذي يقر بقبوله التنازل والحلول محل الطرف الأول في سداد كامل الأقساط والالتزامات المتبقية وفق الشروط التعاقدية السارية.
+    بموجب هذا الملحق الرسمي، يتنازل الطرف الأول (<strong>{{ endorsement.assignor_customer.name }}</strong>) تنازلاً نهائياً لا رجعة فيه عن كافة حقوقه والتزاماته التعاقدية الناشئة عن عقد البيع رقم (<strong>{{ endorsement.contract.contract_number }}</strong>) للوحدة العقارية كود (<strong>{{ endorsement.contract.unit.unit_code }}</strong>) لصالح الطرف الثاني (<strong>{{ endorsement.assignee_customer.name }}</strong>)، الذي يقر بقبوله التنازل والحلول محل الطرف الأول في سداد كامل الأقساط والالتزامات المتبقية وفق الشروط التعاقدية السارية.
   </div>
 
   {% if endorsement.verification_token %}
   <div class="sha-box rounded mt-3">
     <strong>{% trans "بصمة التحقق الرقمية (SHA-256):" %}</strong><br>
-    <span class="font-monospace">{{ endorsement.verification_token }}</span>
+    <span>{{ endorsement.verification_token }}</span>
   </div>
   {% endif %}
 

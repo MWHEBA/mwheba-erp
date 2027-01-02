@@ -18,7 +18,7 @@
     <tbody>
       {% for unit in units %}
       <tr class="clickable-row" data-href="{% url 'real_estate:unit_detail' pk=unit.id %}" style="cursor: pointer;">
-        <td class="ps-3 fw-bold font-monospace text-primary">{{ unit.unit_code }}</td>
+        <td class="ps-3 fw-bold text-primary">{{ unit.unit_code }}</td>
         <td>
           <div class="fw-semibold text-dark">{{ unit.project.name }}</div>
           {% if unit.project.currency %}
